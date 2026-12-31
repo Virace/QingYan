@@ -1,6 +1,6 @@
 # 让远端助手管理留言
 
-以下适用于包含 `0003_agent_management.sql` 的开发版。v0.4.0 升级时会撤销旧令牌，升级前请看[更新流程](deployment.md#更新流程)。QingYan 提供 API，执行端、模型和 Skill 由站长另外配置。
+本文适用于 v0.5.0。从 v0.4.0 升级时会撤销旧令牌，升级前请看[更新流程](deployment.md#更新流程)。QingYan 提供 API，执行端、模型和 Skill 由站长另外配置。
 
 ## 第一次使用
 
