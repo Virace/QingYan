@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-
 import {
 	createBlacklist,
 	deleteBlacklistTarget,
@@ -16,16 +15,17 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 import { PaginationControls } from "../shared/admin-pagination";
-import { EmptyState, Field, inputClass } from "../shared/admin-ui";
+import { EmptyState, Field } from "../shared/admin-ui";
 import { useAdminConfirmDialog } from "../shared/confirm-dialog";
 import { ExternalLinkText } from "../shared/external-link-text";
+import { ResourceFilters, usePaginationState } from "./collection-shared";
 import {
 	RawRequestMetaList,
 	RequestMetaAggregateBadges,
 	RequestMetaSummary,
 } from "./request-meta-summary";
-import { ResourceFilters, usePaginationState } from "./collection-shared";
 
 export function VisitorsPage({
 	siteKey,
@@ -193,21 +193,20 @@ export function VisitorsPage({
 							/>
 						</Field>
 						<Field label="黑名单状态">
-							<select
-								className={inputClass}
+							<Select
 								value={blacklist}
-								onChange={(event) => {
-									setBlacklist(event.target.value as typeof blacklist);
+								onValueChange={(value) => {
+									setBlacklist(value as typeof blacklist);
 									pagination.resetPage();
 								}}
 								aria-label="黑名单状态"
 							>
-								<option value="">全部</option>
-								<option value="any">任意黑名单</option>
-								<option value="ip">IP 黑名单</option>
-								<option value="visitor">访客黑名单</option>
-								<option value="none">无黑名单</option>
-							</select>
+								<SelectItem value="">全部</SelectItem>
+								<SelectItem value="any">任意黑名单</SelectItem>
+								<SelectItem value="ip">IP 黑名单</SelectItem>
+								<SelectItem value="visitor">访客黑名单</SelectItem>
+								<SelectItem value="none">无黑名单</SelectItem>
+							</Select>
 						</Field>
 					</div>
 				</details>

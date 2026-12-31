@@ -2,7 +2,6 @@ import { Tabs } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-
 import {
 	type AdminSettings,
 	getSettings,
@@ -18,13 +17,13 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 import { eligibleNotificationRecipientUsers } from "../content/notification-ui-model";
 import { useAdminUnsavedChanges } from "../shared/admin-navigation-guard";
 import {
 	BooleanField,
 	EmptyState,
 	Field,
-	inputClass,
 	SettingsSection,
 	SettingsToggleGroup,
 	textareaClass,
@@ -391,12 +390,11 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 														label="评论审核策略"
 														description="不审核会直接发布；人工审核会进入待审；Akismet 自动审核会发布正常评论并拦截垃圾评论；Akismet 辅助会标记垃圾评论，正常评论仍待审。"
 													>
-														<select
-															className={inputClass}
+														<Select
 															value={draft.comments.moderation.mode}
-															onChange={(event) => {
-																const mode = event.target
-																	.value as AdminSettings["comments"]["moderation"]["mode"];
+															onValueChange={(value) => {
+																const mode =
+																	value as AdminSettings["comments"]["moderation"]["mode"];
 																setDraft({
 																	...draft,
 																	comments: {
@@ -424,15 +422,17 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 																});
 															}}
 														>
-															<option value="manual">人工审核</option>
-															<option value="none">不审核，直接通过</option>
-															<option value="akismet_auto">
+															<SelectItem value="manual">人工审核</SelectItem>
+															<SelectItem value="none">
+																不审核，直接通过
+															</SelectItem>
+															<SelectItem value="akismet_auto">
 																Akismet 自动审核
-															</option>
-															<option value="manual_with_akismet">
+															</SelectItem>
+															<SelectItem value="manual_with_akismet">
 																手动审核 + Akismet 辅助
-															</option>
-														</select>
+															</SelectItem>
+														</Select>
 													</Field>
 													<BooleanField
 														label="Akismet 通过后仍需本地审核"
@@ -460,17 +460,16 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 												</div>
 											</SettingsSection>
 											<Field label="验证码模式">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.comments.captcha.mode}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															comments: {
 																...draft.comments,
 																captcha: {
 																	...draft.comments.captcha,
-																	mode: event.target.value as
+																	mode: value as
 																		| "never"
 																		| "always"
 																		| "threshold",
@@ -479,10 +478,10 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 														})
 													}
 												>
-													<option value="never">从不</option>
-													<option value="always">总是</option>
-													<option value="threshold">阈值</option>
-												</select>
+													<SelectItem value="never">从不</SelectItem>
+													<SelectItem value="always">总是</SelectItem>
+													<SelectItem value="threshold">阈值</SelectItem>
+												</Select>
 											</Field>
 											{showCaptchaThresholdDetails(draft) ? (
 												<>
@@ -799,12 +798,11 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 														label="站点人员"
 														description="从当前站点可用后台用户中选择，选择后自动填充展示名、邮箱和主页。"
 													>
-														<select
-															className={inputClass}
+														<Select
 															value={selectedStaffCandidate?.email ?? ""}
-															onChange={(event) => {
+															onValueChange={(value) => {
 																const user = staffCandidateUsers.find(
-																	(item) => item.email === event.target.value,
+																	(item) => item.email === value,
 																);
 																if (!user) {
 																	return;
@@ -823,19 +821,18 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 																});
 															}}
 														>
-															<option value="">选择站点人员</option>
-															{draft.comments.verifiedAuthor.email &&
-															!selectedStaffCandidate ? (
-																<option value="" disabled>
-																	当前邮箱不属于当前站点人员
-																</option>
-															) : null}
+															<SelectItem value="">
+																{draft.comments.verifiedAuthor.email &&
+																!selectedStaffCandidate
+																	? "当前邮箱不属于当前站点人员"
+																	: "选择站点人员"}
+															</SelectItem>
 															{staffCandidateUsers.map((user) => (
-																<option key={user.id} value={user.email}>
+																<SelectItem key={user.id} value={user.email}>
 																	{user.displayName} / {user.email}
-																</option>
+																</SelectItem>
 															))}
-														</select>
+														</Select>
 													</Field>
 													<Field label="显示名称">
 														<Input
@@ -891,27 +888,28 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 														/>
 													</Field>
 													<Field label="站点人员显示名">
-														<select
-															className={inputClass}
+														<Select
 															value={draft.comments.staffDisplay.nameMode}
-															onChange={(event) =>
+															onValueChange={(value) =>
 																setDraft({
 																	...draft,
 																	comments: {
 																		...draft.comments,
 																		staffDisplay: {
-																			nameMode: event.target
-																				.value as AdminSettings["comments"]["staffDisplay"]["nameMode"],
+																			nameMode:
+																				value as AdminSettings["comments"]["staffDisplay"]["nameMode"],
 																		},
 																	},
 																})
 															}
 														>
-															<option value="current_profile">
+															<SelectItem value="current_profile">
 																跟随当前资料
-															</option>
-															<option value="snapshot">保留评论快照</option>
-														</select>
+															</SelectItem>
+															<SelectItem value="snapshot">
+																保留评论快照
+															</SelectItem>
+														</Select>
 													</Field>
 												</div>
 											</SettingsSection>
@@ -999,10 +997,9 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 												}
 											/>
 											<Field label="自动拉黑作用域">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.comments.abuseGuard.autoBlacklist.scope}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															comments: {
@@ -1011,16 +1008,16 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 																	...draft.comments.abuseGuard,
 																	autoBlacklist: {
 																		...draft.comments.abuseGuard.autoBlacklist,
-																		scope: event.target.value as "post" | "all",
+																		scope: value as "post" | "all",
 																	},
 																},
 															},
 														})
 													}
 												>
-													<option value="post">当前页面</option>
-													<option value="all">全局</option>
-												</select>
+													<SelectItem value="post">当前页面</SelectItem>
+													<SelectItem value="all">全局</SelectItem>
+												</Select>
 											</Field>
 
 											<SettingsSection
@@ -1086,10 +1083,9 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 														label="地域精度"
 														description="控制公开 location.label 的粒度。"
 													>
-														<select
-															className={inputClass}
+														<Select
 															value={draft.comments.metadata.ipRegion.precision}
-															onChange={(event) =>
+															onValueChange={(value) =>
 																setDraft({
 																	...draft,
 																	comments: {
@@ -1098,7 +1094,7 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 																			...draft.comments.metadata,
 																			ipRegion: {
 																				...draft.comments.metadata.ipRegion,
-																				precision: event.target.value as
+																				precision: value as
 																					| "country"
 																					| "province"
 																					| "city",
@@ -1108,10 +1104,10 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 																})
 															}
 														>
-															<option value="country">国家</option>
-															<option value="province">省份</option>
-															<option value="city">城市</option>
-														</select>
+															<SelectItem value="country">国家</SelectItem>
+															<SelectItem value="province">省份</SelectItem>
+															<SelectItem value="city">城市</SelectItem>
+														</Select>
 													</Field>
 													<BooleanField
 														label="设备解析"
@@ -1419,48 +1415,47 @@ export function SiteSettingsPage({ siteKey }: { siteKey?: string }) {
 									>
 										<div className="grid gap-4 md:grid-cols-2">
 											<Field label="模式">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.pageRegistry.mode}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															pageRegistry: {
 																...draft.pageRegistry,
-																mode: event.target
-																	.value as AdminSettings["pageRegistry"]["mode"],
+																mode: value as AdminSettings["pageRegistry"]["mode"],
 																requireHealthySource:
-																	event.target.value === "authoritative"
+																	value === "authoritative"
 																		? true
 																		: draft.pageRegistry.requireHealthySource,
 															},
 														})
 													}
 												>
-													<option value="discovery">发现模式</option>
-													<option value="authoritative">权威模式</option>
-												</select>
+													<SelectItem value="discovery">发现模式</SelectItem>
+													<SelectItem value="authoritative">
+														权威模式
+													</SelectItem>
+												</Select>
 											</Field>
 											<Field label="未知页面响应">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.pageRegistry.unknownPageResponse}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															pageRegistry: {
 																...draft.pageRegistry,
-																unknownPageResponse: event.target
-																	.value as AdminSettings["pageRegistry"]["unknownPageResponse"],
+																unknownPageResponse:
+																	value as AdminSettings["pageRegistry"]["unknownPageResponse"],
 															},
 														})
 													}
 												>
-													<option value="inactive_payload">
+													<SelectItem value="inactive_payload">
 														返回 inactive
-													</option>
-													<option value="forbidden">拒绝访问</option>
-												</select>
+													</SelectItem>
+													<SelectItem value="forbidden">拒绝访问</SelectItem>
+												</Select>
 											</Field>
 											<Field
 												label="权威 sitemap 地址"

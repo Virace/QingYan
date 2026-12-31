@@ -2,7 +2,6 @@ import { Dialog } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-
 import {
 	getNotificationChainTest,
 	getNotificationDiagnostics,
@@ -22,6 +21,7 @@ import { adminUiErrorMessage } from "@/api/client";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 import {
 	notificationChannelConfigLabel,
 	notificationChannelLabels,
@@ -32,7 +32,6 @@ import {
 	BooleanField,
 	EmptyState,
 	Field,
-	inputClass,
 	SettingsSection,
 	textareaClass,
 } from "../shared/admin-ui";
@@ -529,7 +528,7 @@ function NotificationTemplatePreview({
 	}
 	if (format === "html") {
 		return (
-			<div className="grid gap-2 rounded-md border p-3 text-sm">
+			<div className="flex min-w-0 flex-col gap-3 rounded-md border bg-background p-3 text-sm">
 				<p className="font-medium">HTML 预览</p>
 				{preview.subject ? (
 					<p className="text-muted-foreground">主题：{preview.subject}</p>
@@ -537,8 +536,8 @@ function NotificationTemplatePreview({
 				<iframe
 					title="通知模板 HTML 预览"
 					sandbox=""
-					srcDoc={preview.body}
-					className="h-56 w-full rounded border bg-background"
+					srcDoc={`${preview.body}<style>html{color-scheme:light;scrollbar-width:thin;scrollbar-color:#a3a3a3 transparent}</style>`}
+					className="h-80 w-full shrink-0 rounded border bg-white"
 				/>
 			</div>
 		);
@@ -552,26 +551,26 @@ function NotificationTemplatePreview({
 			error = "内容不是合法 JSON。";
 		}
 		return (
-			<div className="grid gap-2 rounded-md border p-3 text-sm">
+			<div className="flex min-w-0 flex-col gap-3 rounded-md border bg-background p-3 text-sm">
 				<p className="font-medium">JSON 预览</p>
 				{error ? (
 					<p className="text-xs font-medium text-destructive">
 						JSON 格式化失败：{error}
 					</p>
 				) : null}
-				<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">
+				<pre className="h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">
 					{formatted}
 				</pre>
 			</div>
 		);
 	}
 	return (
-		<div className="grid gap-2 rounded-md border p-3 text-sm">
+		<div className="flex min-w-0 flex-col gap-3 rounded-md border bg-background p-3 text-sm">
 			<p className="font-medium">文本预览</p>
 			{preview.subject ? (
 				<p className="text-muted-foreground">主题：{preview.subject}</p>
 			) : null}
-			<pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded bg-muted p-2">
+			<pre className="h-80 overflow-auto whitespace-pre-wrap break-words rounded bg-muted p-3">
 				{preview.body}
 			</pre>
 		</div>
@@ -911,17 +910,16 @@ export function NotificationTemplatesPanel({
 								{updateMutation.isPending ? "正在保存模板" : "保存模板"}
 							</Button>
 						</div>
-						<div className="grid gap-3 lg:grid-cols-[minmax(220px,280px)_minmax(260px,1fr)]">
-							<div className="grid gap-3 rounded-md border bg-background p-3">
+						<div className="grid items-start gap-3 lg:grid-cols-[minmax(220px,280px)_minmax(260px,1fr)]">
+							<div className="flex min-w-0 flex-col gap-4 rounded-md border bg-background p-3">
 								<Field label="通知事件">
-									<select
-										className={inputClass}
+									<Select
 										value={selectedEvent.eventType}
-										onChange={(event) => {
+										onValueChange={(value) => {
 											const nextEvent = events.find(
-												(item) => item.eventType === event.target.value,
+												(item) => item.eventType === value,
 											);
-											setSelectedEventType(event.target.value);
+											setSelectedEventType(value);
 											setSelectedTemplateKey(
 												nextEvent?.templates[0]?.key ?? "",
 											);
@@ -929,7 +927,7 @@ export function NotificationTemplatesPanel({
 										}}
 									>
 										{events.map((event) => (
-											<option key={event.eventType} value={event.eventType}>
+											<SelectItem key={event.eventType} value={event.eventType}>
 												{event.eventLabel}
 												{event.templates.some((template) =>
 													dirtyTemplates.some(
@@ -938,30 +936,29 @@ export function NotificationTemplatesPanel({
 												)
 													? " · 未保存"
 													: ""}
-											</option>
+											</SelectItem>
 										))}
-									</select>
+									</Select>
 								</Field>
 								<Field label="通道 / 格式">
-									<select
-										className={inputClass}
+									<Select
 										value={selectedTemplate.key}
-										onChange={(event) => {
-											setSelectedTemplateKey(event.target.value);
+										onValueChange={(value) => {
+											setSelectedTemplateKey(value);
 											setPreview(null);
 										}}
 									>
 										{selectedEvent.templates.map((template) => (
-											<option key={template.key} value={template.key}>
+											<SelectItem key={template.key} value={template.key}>
 												{notificationTemplateOptionLabel(template)}
 												{dirtyTemplates.some(
 													(dirty) => dirty.key === template.key,
 												)
 													? " · 未保存"
 													: ""}
-											</option>
+											</SelectItem>
 										))}
-									</select>
+									</Select>
 								</Field>
 								<div className="rounded-md border bg-muted/30 p-3 text-sm leading-6 text-muted-foreground">
 									<p className="font-medium text-foreground">
@@ -971,18 +968,18 @@ export function NotificationTemplatesPanel({
 									<p>{selectedEvent.triggerDescription}</p>
 									<p>接收人：{selectedEvent.recipientType}</p>
 								</div>
-								<div className="flex flex-wrap gap-2">
+								<div className="flex flex-wrap items-center gap-2">
 									<Badge
 										variant={
 											selectedTemplate.isCustomized ? "secondary" : "outline"
 										}
 									>
-										{selectedTemplate.isCustomized ? "已自定义" : "默认"}
+										{selectedTemplate.isCustomized ? "自定义模板" : "内置模板"}
 									</Badge>
 									{isDirty ? <Badge variant="outline">未保存</Badge> : null}
 								</div>
 							</div>
-							<div className="grid gap-3 rounded-md border bg-background p-3">
+							<div className="grid min-w-0 content-start gap-3 rounded-md border bg-background p-3">
 								<div>
 									<p className="font-medium">{selectedTemplate.name}</p>
 									<p className="text-sm leading-6 text-muted-foreground">
@@ -991,23 +988,21 @@ export function NotificationTemplatesPanel({
 								</div>
 								<div className="grid gap-3 md:grid-cols-2">
 									<Field label="格式">
-										<select
-											className={inputClass}
+										<Select
 											value={draft.format}
 											disabled={
 												updateMutation.isPending || restoreMutation.isPending
 											}
-											onChange={(event) =>
+											onValueChange={(value) =>
 												updateDraft(selectedTemplate, {
-													format: event.target
-														.value as NotificationTemplateFormat,
+													format: value as NotificationTemplateFormat,
 												})
 											}
 										>
-											<option value="text">纯文本</option>
-											<option value="html">HTML</option>
-											<option value="json">JSON</option>
-										</select>
+											<SelectItem value="text">纯文本</SelectItem>
+											<SelectItem value="html">HTML</SelectItem>
+											<SelectItem value="json">JSON</SelectItem>
+										</Select>
 									</Field>
 									<Field label="当前通道">
 										<Input
@@ -1082,23 +1077,28 @@ export function NotificationTemplatesPanel({
 								</div>
 							</div>
 						</div>
-						<div className="grid gap-3 lg:grid-cols-[minmax(220px,320px)_1fr]">
-							<div className="grid gap-2 rounded-md border bg-background p-3 text-sm">
+						<div className="grid items-start gap-3 lg:grid-cols-[minmax(220px,280px)_minmax(0,1fr)]">
+							<div className="flex min-w-0 flex-col gap-3 rounded-md border bg-background p-3 text-sm">
 								<p className="font-medium">可用占位符</p>
-								{selectedTemplate.placeholders.map((placeholder) => (
-									<div key={placeholder.path} className="rounded border p-2">
-										<code className="text-xs">{`{{${placeholder.path}}}`}</code>
-										<p className="mt-1 font-medium">{placeholder.label}</p>
-										<p className="text-xs text-muted-foreground">
-											{placeholder.description}
-										</p>
-										{draft.format === "json" && placeholder.jsonSupported ? (
-											<code className="mt-1 block text-xs text-muted-foreground">
-												{`{{json ${placeholder.path}}}`}
-											</code>
-										) : null}
-									</div>
-								))}
+								<section
+									className="grid max-h-80 content-start gap-2 overflow-y-auto overscroll-contain pr-1"
+									aria-label="可用占位符"
+								>
+									{selectedTemplate.placeholders.map((placeholder) => (
+										<div key={placeholder.path} className="rounded border p-2">
+											<code className="break-all text-xs">{`{{${placeholder.path}}}`}</code>
+											<p className="mt-1 font-medium">{placeholder.label}</p>
+											<p className="text-xs text-muted-foreground">
+												{placeholder.description}
+											</p>
+											{draft.format === "json" && placeholder.jsonSupported ? (
+												<code className="mt-1 block text-xs text-muted-foreground">
+													{`{{json ${placeholder.path}}}`}
+												</code>
+											) : null}
+										</div>
+									))}
+								</section>
 							</div>
 							<NotificationTemplatePreview
 								format={draft.format}

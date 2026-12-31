@@ -10,7 +10,7 @@ docs/superpowers/
 .vscode/
 *.log
 *.tsbuildinfo
-pnpm-debug.log*
+aube-debug.log*
 
 data/
 logs/

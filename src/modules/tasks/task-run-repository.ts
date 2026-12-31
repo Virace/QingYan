@@ -1368,12 +1368,14 @@ export class TaskRunRepository {
 			  }
 			| {
 					deliveryId: string;
-					status: "failed";
+					status: "failed" | "suppressed";
 					error: unknown;
 			  }
 		>;
 		next:
 			| { status: "succeeded"; result: unknown }
+			| { status: "delayed"; runAfter: string }
+			| { status: "suppressed" }
 			| { status: "retrying"; error: unknown; runAfter: string }
 			| { status: "failed"; error: unknown };
 		events: Array<{
@@ -1433,7 +1435,7 @@ export class TaskRunRepository {
 									updatedAt: timestamp,
 								}
 							: {
-									status: "failed",
+									status: outcome.status,
 									lastErrorJson: stringifyJson(outcome.error),
 									updatedAt: timestamp,
 								},
@@ -1451,24 +1453,30 @@ export class TaskRunRepository {
 					visibleToSiteAdmin: true,
 					createdAt: timestamp,
 				});
+			const attempted =
+				input.next.status !== "delayed" && input.next.status !== "suppressed";
 			const [updated] = await tx
 				.update(taskRuns)
 				.set({
 					status: input.next.status,
-					attempts: task.attempts + 1,
+					attempts: task.attempts + (attempted ? 1 : 0),
 					resultJson:
 						input.next.status === "succeeded"
 							? stringifyJson(input.next.result)
 							: null,
 					errorJson:
-						input.next.status === "succeeded"
-							? null
-							: stringifyJson(input.next.error),
+						"error" in input.next ? stringifyJson(input.next.error) : null,
 					runAfter:
-						input.next.status === "retrying"
-							? input.next.runAfter
-							: task.runAfter,
-					finishedAt: input.next.status === "retrying" ? null : timestamp,
+						"runAfter" in input.next ? input.next.runAfter : task.runAfter,
+					finishedAt: "runAfter" in input.next ? null : timestamp,
+					...(input.next.status === "delayed"
+						? {
+								claimToken: null,
+								workerId: null,
+								progressJson: null,
+								startedAt: null,
+							}
+						: {}),
 					updatedAt: timestamp,
 				})
 				.where(eq(taskRuns.id, input.taskId))

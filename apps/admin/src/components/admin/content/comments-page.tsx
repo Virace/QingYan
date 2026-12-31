@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-
+import { useRef, useState } from "react";
 import {
 	type AdminComment,
 	bulkTrashComments,
@@ -24,13 +23,14 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { Select, SelectItem } from "@/components/ui/select";
 import { PaginationControls } from "../shared/admin-pagination";
-import { EmptyState, inputClass } from "../shared/admin-ui";
-import type { CommentActionId } from "./comment-actions";
-import { CommentsList } from "./comments-list";
+import { EmptyState } from "../shared/admin-ui";
 import { useAdminConfirmDialog } from "../shared/confirm-dialog";
 import { ResourceFilters, usePaginationState } from "./collection-shared";
+import type { CommentActionId } from "./comment-actions";
 import { CommentEmailDeliveryDialog } from "./comment-email-delivery-dialog";
+import { CommentsList } from "./comments-list";
 
 type CommentView = "all" | "pending" | "approved" | "spam" | "trash";
 type BulkCommentAction =
@@ -81,6 +81,7 @@ export function CommentsPage({
 	const [view, setView] = useState<CommentView>("all");
 	const pagination = usePaginationState(20);
 	const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+	const replyAttempts = useRef(new Map<string, { raw: string; key: string }>());
 	const [selectedCommentIds, setSelectedCommentIds] = useState<string[]>([]);
 	const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
 	const [bulkAction, setBulkAction] = useState<BulkCommentAction>("approve");
@@ -158,9 +159,15 @@ export function CommentsPage({
 		},
 	});
 	const replyMutation = useMutation({
-		mutationFn: (input: { commentId: string; raw: string }) =>
-			replyToComment(input.commentId, { content: { raw: input.raw } }),
+		mutationFn: (input: { commentId: string; raw: string; key: string }) =>
+			replyToComment(
+				input.commentId,
+				{ content: { raw: input.raw } },
+				input.key,
+			),
 		onSuccess: (_data, variables) => {
+			replyAttempts.current.delete(variables.commentId);
+			setActiveReplyId((id) => (id === variables.commentId ? null : id));
 			setReplyDrafts((current) => ({
 				...current,
 				[variables.commentId]: "",
@@ -420,25 +427,22 @@ export function CommentsPage({
 					<span className="text-sm text-muted-foreground">
 						已选择 {selectedVisibleIds.length} 条
 					</span>
-					<select
-						className={inputClass}
+					<Select
 						value={bulkAction}
-						onChange={(event) =>
-							setBulkAction(event.target.value as BulkCommentAction)
-						}
+						onValueChange={(value) => setBulkAction(value as BulkCommentAction)}
 					>
-						<option value="approve">批准</option>
-						<option value="pending">设为待审</option>
-						<option value="spam">标记为垃圾</option>
-						<option value="trash">移入回收站</option>
-						<option value="restore">恢复为待审</option>
-						<option value="pin">置顶</option>
-						<option value="unpin">取消置顶</option>
-						<option value="fold">折叠</option>
-						<option value="unfold">展开</option>
-						<option value="refreshMetadata">刷新 IP 地址信息</option>
-						<option value="delete">永久删除</option>
-					</select>
+						<SelectItem value="approve">批准</SelectItem>
+						<SelectItem value="pending">设为待审</SelectItem>
+						<SelectItem value="spam">标记为垃圾</SelectItem>
+						<SelectItem value="trash">移入回收站</SelectItem>
+						<SelectItem value="restore">恢复为待审</SelectItem>
+						<SelectItem value="pin">置顶</SelectItem>
+						<SelectItem value="unpin">取消置顶</SelectItem>
+						<SelectItem value="fold">折叠</SelectItem>
+						<SelectItem value="unfold">展开</SelectItem>
+						<SelectItem value="refreshMetadata">刷新 IP 地址信息</SelectItem>
+						<SelectItem value="delete">永久删除</SelectItem>
+					</Select>
 					<Button
 						type="button"
 						size="sm"
@@ -487,6 +491,7 @@ export function CommentsPage({
 						selectedCommentIds={selectedCommentIds}
 						allVisibleSelected={allVisibleSelected}
 						activeReplyId={activeReplyId}
+						replyPending={replyMutation.isPending}
 						replyDrafts={replyDrafts}
 						mutationPending={
 							updateMutation.isPending ||
@@ -522,11 +527,16 @@ export function CommentsPage({
 						}
 						onReplySubmit={(commentId) => {
 							const raw = (replyDrafts[commentId] ?? "").trim();
-							if (!raw) {
+							if (!raw || replyMutation.isPending) {
 								return;
 							}
-							replyMutation.mutate({ commentId, raw });
-							setActiveReplyId(null);
+							const previous = replyAttempts.current.get(commentId);
+							const key =
+								previous?.raw === raw
+									? previous.key
+									: crypto.getRandomValues(new Uint32Array(4)).join("-");
+							replyAttempts.current.set(commentId, { raw, key });
+							replyMutation.mutate({ commentId, raw, key });
 						}}
 						onFilterPage={(nextPageKey) => {
 							onClearCommentFilter?.();

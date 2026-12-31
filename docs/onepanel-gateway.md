@@ -4,7 +4,7 @@
 
 ## 运行与配置
 
-网关使用 Node.js 24 原生 TypeScript 运行，不安装第三方依赖：
+网关使用 Node.js 26 原生 TypeScript 运行，不安装第三方依赖：
 
 ```bash
 docker build -t qingyan-onepanel-gateway:local services/onepanel-gateway
@@ -96,7 +96,7 @@ Compose 只把网关连接到专用 `panel-gateway` bridge，不发布宿主机�
 ## 验证
 
 ```bash
-pnpm exec vitest run --config vitest.config.ts tests/unit/onepanel-gateway.test.ts
+aube exec --no-install vitest run --config vitest.config.ts tests/unit/onepanel-gateway.test.ts
 ```
 
 本地 HTTP 测试观察真实网关请求与独立上游服务：覆盖签名、原始正文、响应、权限、参数、路径绕过、节点与目标头覆盖、上游跳转和超时。Docker 构建、静态来源地址、服务名解析及面板真实 API 需要在隔离 Compose 中另行验收；这些不能由本地上游替身证明。

@@ -422,7 +422,7 @@ qy_resume_gateway_sync() {
 	else qy_remove_env QINGYAN_WAF_SYNC_PAUSED; fi
 	[[ "$QY_GATEWAY_ENABLED" == true ]] || return 0
 	qy_compose up -d --force-recreate qingyan
-	qy_wait healthy
+	qy_wait normal
 	qy_wait_gateway
 }
 
@@ -537,8 +537,8 @@ qy_select_network() {
 		apt=http://deb.debian.org/debian
 		registry=https://registry.npmjs.org
 	fi
-	QY_BUILD_ARGS=(--build-arg "QINGYAN_APT_MAIN_MIRROR=$apt" --build-arg "QINGYAN_COREPACK_NPM_REGISTRY=$registry" --build-arg "QINGYAN_PNPM_REGISTRY=$registry")
-	printf '构建依赖源：%s -> %s\nAPT：%s\nnpm：%s\n' "$QY_NETWORK" "$profile" "$apt" "$registry"
+	QY_BUILD_ARGS=(--build-arg "QINGYAN_APT_MAIN_MIRROR=$apt" --build-arg "QINGYAN_AUBE_REGISTRY=$registry")
+	printf '构建依赖源：%s -> %s\nAPT：%s\nAube：%s\n' "$QY_NETWORK" "$profile" "$apt" "$registry"
 }
 
 qy_build() {
@@ -575,12 +575,6 @@ services:
       - ./config:/app/config
       - ./data:/app/data
       - ./logs:/app/logs
-    healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4401/qingyan/healthz').then((res)=>{if(!res.ok)process.exit(1)}).catch(()=>process.exit(1))"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
     restart: unless-stopped
 COMPOSE
 }
@@ -658,16 +652,22 @@ qy_wait() {
 	while (( SECONDS < deadline )); do
 		container="$(qy_compose ps -q qingyan)"
 		if [[ -n "$container" ]]; then
-			if [[ "$expected" == running ]]; then
-				state="$(docker inspect --format '{{.State.Running}}' "$container")"
-				[[ "$state" != true ]] || return 0
-			else
-				state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container")"
-				if [[ "$state" == healthy || "$state" == running ]]; then
-                    qy_compose exec -T qingyan node -e 'fetch("http://127.0.0.1:4401/qingyan/healthz").then(async r=>{const b=await r.json();if(!r.ok||b.mode!=="normal")process.exit(1)}).catch(()=>process.exit(1))' </dev/null && return 0
-                fi
+			state="$(docker inspect --format '{{.State.Status}}' "$container")"
+			case "$state" in exited|dead) qy_fail "容器状态为 $state。" ;; esac
+			if [[ "$state" == running ]]; then
+				[[ "$expected" != running ]] || return 0
+				if [[ -f "$QY_SOURCE/scripts/container-health.cjs" ]]; then
+					# 已部署的 Compose 可能仍覆盖镜像健康检查，直接探测当前服务。
+					qy_compose exec -T qingyan node /app/scripts/container-health.cjs "$expected" </dev/null && return 0
+				else
+					# 旧版镜像未包含探针，仍支持按 tag 安装和更新。
+					qy_compose exec -T qingyan node -e '
+						const install = process.argv[1] === "install";
+						fetch("http://127.0.0.1:4401/qingyan/" + (install ? "admin/install" : "healthz"), {redirect:"error",signal:AbortSignal.timeout(4000)})
+							.then(async r => {if (!r.ok || (!install && (await r.json()).mode !== "normal")) process.exit(1)})
+							.catch(() => process.exit(1))' "$expected" </dev/null && return 0
+				fi
 			fi
-			case "$state" in unhealthy|exited|dead) qy_fail "容器状态为 $state。" ;; esac
 		fi
 		sleep 2
 	done
@@ -750,7 +750,7 @@ qy_install_main() {
 	qy_compose config --quiet
 	QY_ACTIVATED=true
 	qy_start_services
-	qy_wait running
+	qy_wait install
 	qy_wait_gateway
 	qy_compose ps
 	printf '\n容器已启动，请通过服务器的 4401 端口或反向代理访问 /qingyan/admin/install 完成应用安装。\n'
@@ -805,7 +805,11 @@ qy_update_main() {
 		QY_PHASE="启动已有文件"
 		QY_ACTIVATED=true
 		qy_start_services
-		qy_wait running
+		if [[ -f "$QY_RUNTIME/config/qingyan.yml" || -f "$QY_RUNTIME/config/qingyan.installed.lock" ]]; then
+			qy_wait normal
+		else
+			qy_wait install
+		fi
 		qy_wait_gateway
 		qy_compose ps
 		return 0
@@ -847,7 +851,7 @@ qy_update_main() {
 	QY_SCHEMA_WRITES_STARTED=true
 	qy_compose run --rm --no-deps qingyan qyctl upgrade --yes --service-stopped </dev/null
 	qy_compose restart qingyan
-	qy_wait healthy
+	qy_wait normal
 	qy_wait_gateway
 	local installed
 	installed="$(qy_compose exec -T qingyan qyctl --version </dev/null)"

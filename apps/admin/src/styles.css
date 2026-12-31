@@ -56,6 +56,36 @@
 	--ring: oklch(0.708 0 0);
 }
 
+html {
+	scrollbar-gutter: stable;
+}
+
+/* 页面已预留滚动条空间，弹层锁定滚动时无需再次补偿右边距。 */
+html body[data-scroll-locked] {
+	margin-right: 0 !important;
+}
+
+* {
+	scrollbar-width: thin;
+	scrollbar-color: var(--ring) transparent;
+}
+
+.admin-select-content {
+	z-index: 60;
+}
+
+.admin-select-content[data-state="open"] {
+	animation: admin-fade-in var(--admin-motion-fast) var(--admin-ease);
+}
+
+.admin-select-trigger > svg {
+	transition: transform var(--admin-motion-fast) var(--admin-ease);
+}
+
+.admin-select-trigger[data-state="open"] > svg {
+	transform: rotate(180deg);
+}
+
 .admin-header {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) auto;
@@ -143,7 +173,7 @@
 .admin-page-enter,
 [role="tabpanel"][data-state="active"],
 .admin-content-enter {
-	animation: admin-content-in var(--admin-motion) var(--admin-ease);
+	animation: admin-fade-in var(--admin-motion) var(--admin-ease);
 }
 
 :is(.rt-DialogContent, .rt-AlertDialogContent)[data-state="open"] {

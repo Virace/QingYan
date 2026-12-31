@@ -76,7 +76,17 @@ export function buildSystemSettingsSectionPayload(
 		case "mail":
 			return sanitized.mail;
 		case "notifications":
-			return { ...sanitized.notifications, channelConfigs: undefined };
+			return {
+				...sanitized.notifications,
+				channelConfigs: undefined,
+				delivery: {
+					...sanitized.notifications.delivery,
+					queueBackend:
+						sanitized.notifications.delivery.queueBackend === "database"
+							? "database"
+							: undefined,
+				},
+			};
 		case "captcha":
 			return sanitized.captcha;
 		case "avatar":

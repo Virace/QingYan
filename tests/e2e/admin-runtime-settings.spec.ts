@@ -1,3 +1,4 @@
+import { selectAdminOption } from "../support/admin-select";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
 
@@ -635,20 +636,20 @@ test("system settings captcha provider shows only matching fields", async ({
 	await expect(page.getByText("reCAPTCHA API Key")).toHaveCount(0);
 	await expect(page.getByText("GeeTest API Server")).toHaveCount(0);
 
-	await provider.selectOption("turnstile");
+	await selectAdminOption(provider, "Cloudflare Turnstile");
 	await expect(page.getByText("Turnstile Site Key")).toBeVisible();
 	await expect(page.getByText("图片宽度")).toHaveCount(0);
 	await expect(page.getByText("hCaptcha Secret Key")).toHaveCount(0);
 
-	await provider.selectOption("hcaptcha");
+	await selectAdminOption(provider, "hCaptcha");
 	await expect(page.getByText("hCaptcha Secret Key")).toBeVisible();
 	await expect(page.getByText("Turnstile Site Key")).toHaveCount(0);
 
-	await provider.selectOption("recaptcha");
+	await selectAdminOption(provider, "Google reCAPTCHA");
 	await expect(page.getByText("reCAPTCHA API Key")).toBeVisible();
 	await expect(page.getByText("hCaptcha Secret Key")).toHaveCount(0);
 
-	await provider.selectOption("geetest");
+	await selectAdminOption(provider, "极验 GeeTest");
 	await expect(page.getByText("GeeTest API Server")).toBeVisible();
 	await expect(page.getByText("reCAPTCHA API Key")).toHaveCount(0);
 });
@@ -1083,12 +1084,14 @@ test("notification template editor selects event, shows placeholders and preview
 	await selectSettingsTab(page, "发送服务");
 	await expect(page.getByText("模板管理")).toBeVisible();
 
-	await page
-		.locator('[data-field-label="通知事件"] select')
-		.selectOption({ label: "评论回复已通过" });
-	await page
-		.locator('[data-field-label="通道 / 格式"] select')
-		.selectOption({ label: "邮件 / 纯文本" });
+	await selectAdminOption(
+		page.locator('[data-field-label="通知事件"] [role="combobox"]'),
+		"评论回复已通过",
+	);
+	await selectAdminOption(
+		page.locator('[data-field-label="通道 / 格式"] [role="combobox"]'),
+		"邮件 / 纯文本",
+	);
 	await expect(page.getByText("退订链接")).toBeVisible();
 	await expect(page.getByText("评论订阅者")).toBeVisible();
 
@@ -1229,9 +1232,10 @@ test("site settings visual states render without overlay on desktop and mobile",
 
 	await page.setViewportSize({ width: 390, height: 844 });
 	await page.reload();
-	await page
-		.getByRole("combobox", { name: "管理模块" })
-		.selectOption("settings");
+	await selectAdminOption(
+		page.getByRole("combobox", { name: "管理模块" }),
+		"站点设置",
+	);
 	await expect(page.getByRole("heading", { name: "站点设置" })).toBeVisible();
 	await expect(
 		page.getByRole("switch", { name: "评论", exact: true }),
@@ -1302,7 +1306,7 @@ test("ops page renders update plan and upgrade dry-run", async ({ page }) => {
 
 	const mobileModuleSelect = page.getByLabel("管理模块");
 	if (await mobileModuleSelect.isVisible()) {
-		await mobileModuleSelect.selectOption("ops");
+		await selectAdminOption(mobileModuleSelect, "运维");
 	} else {
 		await page.getByRole("button", { name: "运维" }).click();
 	}

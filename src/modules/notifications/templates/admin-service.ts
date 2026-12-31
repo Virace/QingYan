@@ -8,8 +8,15 @@ import type {
 	NotificationTemplateRecord,
 } from "./repository";
 
-function previewContext() {
+function previewContext(eventType: string) {
 	return {
+		event: {
+			id: "delivery_preview",
+			type: eventType,
+			siteKey: "fangyuan",
+			commentId: "comment_1",
+			occurredAt: "2026-06-02T10:00:00.000Z",
+		},
 		site: { name: "FangYuan", key: "fangyuan" },
 		page: {
 			title: "示例文章",
@@ -124,7 +131,7 @@ export class NotificationTemplateAdminService {
 				format: template.format,
 				subjectTemplate: template.subjectTemplate,
 				bodyTemplate: template.bodyTemplate,
-				templateContext: previewContext(),
+				templateContext: previewContext(template.eventType),
 			},
 			maxAttempts: 1,
 		});
@@ -152,13 +159,13 @@ export class NotificationTemplateAdminService {
 function renderTemplate(
 	template: Pick<
 		NotificationTemplateRecord,
-		"format" | "subjectTemplate" | "bodyTemplate"
+		"format" | "subjectTemplate" | "bodyTemplate" | "eventType"
 	>,
 ) {
 	return renderNotificationTemplate({
 		format: template.format,
 		subjectTemplate: template.subjectTemplate,
 		bodyTemplate: template.bodyTemplate,
-		context: previewContext(),
+		context: previewContext(template.eventType),
 	});
 }

@@ -22,6 +22,7 @@ import { adminCommentersRoutes } from "./modules/admin/commenters-routes";
 import { adminVisitorsRoutes } from "./modules/admin/visitors-routes";
 import { adminUsersRoutes } from "./modules/admin/admin-users-routes";
 import { adminWafRoutes } from "./modules/admin/waf-routes";
+import { automationRoutes } from "./modules/automation/routes";
 import { commentsAdminRoutes } from "./modules/comments/admin-routes";
 import type { AkismetClient } from "./modules/comments/akismet-client";
 import { captchaWidgetRoutes } from "./modules/comments/captcha-widget-routes";
@@ -130,7 +131,7 @@ export async function buildApp(
 ): Promise<FastifyInstance> {
 	const app = Fastify({
 		logger: true,
-		disableRequestLogging: true,
+		logController: new Fastify.LogController({ disableRequestLogging: true }),
 		routerOptions: {
 			ignoreTrailingSlash: true,
 		},
@@ -316,6 +317,9 @@ export async function buildApp(
 	});
 	await app.register(commentsAdminRoutes, {
 		prefix: joinPublicPath(publicPath, "/api/admin/comments"),
+	});
+	await app.register(automationRoutes, {
+		prefix: joinPublicPath(publicPath, "/api/automation"),
 	});
 	await app.register(adminPagesRoutes, {
 		prefix: joinPublicPath(publicPath, "/api/admin/pages"),

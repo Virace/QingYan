@@ -16,6 +16,10 @@ import {
 } from "./templates/renderer";
 import type { NotificationTemplateResolver } from "./templates/resolver";
 import type { CommentNotificationIntent } from "./comment-notification-intent";
+import type {
+	AcceptedDelivery,
+	NotificationDeliveryPolicy,
+} from "./notification-delivery-policy";
 
 type ReputationRecorder = {
 	recordRecipientFailure(input: {
@@ -34,6 +38,7 @@ type ReputationRecorder = {
 type NotificationWorkerInput = {
 	queue: TaskQueue;
 	repository: TaskRunRepository;
+	deliveryPolicy?: NotificationDeliveryPolicy;
 	adapters?: Record<string, NotificationChannelAdapter | undefined>;
 	adapterFactory?: {
 		resolve(
@@ -111,11 +116,10 @@ export class NotificationWorker {
 	public constructor(private readonly input: NotificationWorkerInput) {}
 
 	public async runNextNotificationTask(options: { limit: number; now?: Date }) {
-		const now = options.now ?? new Date();
-		const nowIso = now.toISOString();
+		const clock = () => options.now ?? new Date();
 		const tasks = await this.input.queue.claim("notification-worker", {
 			limit: options.limit,
-			nowIso,
+			nowIso: clock().toISOString(),
 			includeCategories: ["notification"],
 		});
 		let processed = 0;
@@ -124,7 +128,7 @@ export class NotificationWorker {
 		for (const task of tasks) {
 			processed += 1;
 			if (task.type === "comment_notification_intent") {
-				await this.processIntent(task, now);
+				await this.processIntent(task, clock());
 				plannedIntent = true;
 				continue;
 			}
@@ -146,6 +150,8 @@ export class NotificationWorker {
 			let failed = 0;
 			let temporaryError: unknown = null;
 			let terminalError: unknown = null;
+			let delayedUntil: string | undefined;
+			const acceptedThisTask: AcceptedDelivery[] = [];
 			let applied = false;
 			const attemptNumber = task.attempts + 1;
 			const outcomes: Parameters<
@@ -167,17 +173,47 @@ export class NotificationWorker {
 					delivery.channel === "email"
 						? "notification.email"
 						: "notification.delivery";
-				events.push({
-					eventType: `${deliveryEventPrefix}.attempt_started`,
-					level: "info",
-					message: `开始第 ${attemptNumber} 次投递。`,
-					data: {
-						attempt: attemptNumber,
-						maxAttempts: task.maxAttempts,
-						channel: delivery.channel,
-					},
-				});
 				try {
+					const decision = await this.input.deliveryPolicy?.check(
+						task,
+						delivery,
+						clock(),
+						acceptedThisTask,
+					);
+					if (decision?.status === "delayed") {
+						delayedUntil = decision.runAfter;
+						events.push({
+							eventType: `${deliveryEventPrefix}.delayed`,
+							level: "info",
+							message: "已按发送限制延后投递。",
+							data: { runAfter: delayedUntil },
+						});
+						break;
+					}
+					if (decision?.status === "suppressed") {
+						outcomes.push({
+							deliveryId: delivery.id,
+							status: "suppressed",
+							error: decision,
+						});
+						events.push({
+							eventType: "notification.email.suppressed",
+							level: "info",
+							message: "评论者已停止订阅，取消本次回复邮件。",
+							data: { reasonCode: decision.reasonCode },
+						});
+						continue;
+					}
+					events.push({
+						eventType: `${deliveryEventPrefix}.attempt_started`,
+						level: "info",
+						message: `开始第 ${attemptNumber} 次投递。`,
+						data: {
+							attempt: attemptNumber,
+							maxAttempts: task.maxAttempts,
+							channel: delivery.channel,
+						},
+					});
 					const adapter = this.input.adapterFactory
 						? await this.input.adapterFactory.resolve(delivery)
 						: this.input.adapters?.[delivery.channel];
@@ -261,19 +297,29 @@ export class NotificationWorker {
 						subject: rendered.subject,
 						body: rendered.body,
 						format: prepared.format,
+						...(delivery.channel === "webhook"
+							? { headers: { "x-qingyan-event-id": delivery.id } }
+							: {}),
 					});
+					const sentAt = clock().toISOString();
+					if (delivery.recipientType !== "test")
+						acceptedThisTask.unshift({
+							...delivery,
+							siteId: task.siteId,
+							sentAt,
+						});
 					outcomes.push({
 						deliveryId: delivery.id,
 						status: "sent",
 						providerMessageId: result.providerMessageId,
-						sentAt: nowIso,
+						sentAt,
 					});
 					if (delivery.recipientType === "commenter") {
 						reputationUpdates.push(() =>
 							this.input.reputation?.recordSuccess?.({
 								siteId: task.siteId,
 								email: delivery.recipientAddressSnapshot,
-								nowIso,
+								nowIso: sentAt,
 							}),
 						);
 					}
@@ -307,7 +353,7 @@ export class NotificationWorker {
 								siteId: task.siteId,
 								email: delivery.recipientAddressSnapshot,
 								reason: classified.message,
-								nowIso,
+								nowIso: clock().toISOString(),
 							}),
 						);
 					}
@@ -348,14 +394,30 @@ export class NotificationWorker {
 				});
 			}
 
-			if (
+			const now = clock();
+			const nowIso = now.toISOString();
+			if (failed === 0 && (delayedUntil || !sent)) {
+				const completed =
+					await this.input.repository.completeNotificationAttempt({
+						taskId: task.id,
+						claimToken: task.claimToken,
+						outcomes,
+						next: delayedUntil
+							? { status: "delayed", runAfter: delayedUntil }
+							: { status: "suppressed" },
+						events,
+						updatedAt: nowIso,
+					});
+				applied = completed.applied;
+			} else if (
 				!terminalError &&
 				temporaryError &&
 				task.attempts + 1 < task.maxAttempts
 			) {
-				const runAfter = new Date(
-					now.getTime() + (this.input.retryDelaySec ?? 300) * 1000,
-				).toISOString();
+				const delay =
+					this.input.retryDelaySec ??
+					(isEmailTask ? 300 : (task.retryDelaySec || 15) * 2 ** task.attempts);
+				const runAfter = new Date(now.getTime() + delay * 1000).toISOString();
 				events.push({
 					eventType: `${taskEventPrefix}.retry_scheduled`,
 					level: "warn",
@@ -451,14 +513,14 @@ export class NotificationWorker {
 			for (const updateReputation of applied ? reputationUpdates : []) {
 				await Promise.resolve(updateReputation()).catch(() => undefined);
 			}
-			if (applied)
+			if (applied && !delayedUntil)
 				await this.input.repository.finalizeScheduledTaskRun(task.id);
 		}
 
 		if (plannedIntent && processed < options.limit)
 			processed += await this.runNextNotificationTask({
 				limit: options.limit - processed,
-				now,
+				now: options.now,
 			});
 		return processed;
 	}

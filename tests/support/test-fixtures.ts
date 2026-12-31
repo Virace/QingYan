@@ -58,9 +58,15 @@ export function createTestWorkspace(prefix = "qingyan-"): TestWorkspace {
 				max: 1,
 			});
 			try {
-				await pool.query(
-					`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`,
-				);
+				try {
+					await pool.query(
+						`DROP DATABASE IF EXISTS "${databaseName}" WITH (FORCE)`,
+					);
+				} catch (error) {
+					// 后台进程短暂占用时，普通测试角色不能终止它，交给 PostgreSQL 等待退出。
+					if ((error as { code?: string }).code !== "42501") throw error;
+					await pool.query(`DROP DATABASE IF EXISTS "${databaseName}"`);
+				}
 			} finally {
 				await pool.end();
 			}

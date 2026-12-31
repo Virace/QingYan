@@ -1,3 +1,4 @@
+import { selectAdminOption } from "../support/admin-select";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { eq } from "drizzle-orm";
@@ -89,9 +90,11 @@ test("email policy drafts, local review and penalty recovery use persisted serve
 		await page.getByLabel("访客邮箱", { exact: true }).fill(admin.email);
 		await page.getByRole("button", { name: "预览匹配", exact: true }).click();
 		await expect(page.getByText(/草稿结果：允许使用/u)).toBeVisible();
-		await page
-			.getByLabel("站点人员", { exact: true })
-			.selectOption(admin.email);
+		await selectAdminOption(
+			page.getByLabel("站点人员", { exact: true }),
+			admin.email,
+			false,
+		);
 		await expect(
 			page.getByText("草稿已变化，请重新预览。", { exact: true }),
 		).toBeVisible();
@@ -105,9 +108,10 @@ test("email policy drafts, local review and penalty recovery use persisted serve
 			[],
 		);
 		expect(JSON.parse(beforeSave.verifiedAuthorJson ?? "{}").email).toBe("");
-		await page
-			.getByLabel("评论审核策略", { exact: true })
-			.selectOption("akismet_auto");
+		await selectAdminOption(
+			page.getByLabel("评论审核策略", { exact: true }),
+			"Akismet 自动审核",
+		);
 		await page
 			.getByRole("switch", { name: "Akismet 通过后仍需本地审核", exact: true })
 			.click();
@@ -181,7 +185,10 @@ test("email policy drafts, local review and penalty recovery use persisted serve
 				name: "解除来源限制",
 				exact: true,
 			});
-			await dialog.getByLabel("处理方式", { exact: true }).selectOption(kind);
+			await selectAdminOption(
+				dialog.getByLabel("处理方式", { exact: true }),
+				kind === "revoked" ? "撤销误判" : "提前解除",
+			);
 			await dialog
 				.getByLabel("处理原因", { exact: true })
 				.fill(

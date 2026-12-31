@@ -72,14 +72,10 @@ export const configSchema = z
 			.strict(),
 		database: z
 			.object({
-				url: z
-					.string()
-					.url()
-					.refine(
-						(value) =>
-							["postgres:", "postgresql:"].includes(new URL(value).protocol),
-						"必须提供 PostgreSQL URL",
-					),
+				url: z.url({
+					protocol: /^postgres(ql)?$/,
+					error: "必须提供 PostgreSQL URL",
+				}),
 				pool: z
 					.object({
 						max: z.number().int().positive().max(100).default(5),

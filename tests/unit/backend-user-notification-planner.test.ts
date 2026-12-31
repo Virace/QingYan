@@ -413,10 +413,15 @@ describe("backend user notification planner", () => {
 			pendingUserIds: [user.id],
 			pendingExternalIds: ["webhook:broken"],
 		});
+		const insert = TaskRunRepository.prototype.createNotificationDelivery;
 		vi.spyOn(
 			TaskRunRepository.prototype,
-			"createDelivery",
-		).mockRejectedValueOnce(new Error("external delivery write failed"));
+			"createNotificationDelivery",
+		).mockImplementation(function (this: TaskRunRepository, input) {
+			if (input.channel === "webhook")
+				throw new Error("external delivery write failed");
+			return insert.call(this, input);
+		});
 
 		await expect(
 			new BackendUserNotificationPlanner(fixture.app.db).planForCommentEvent(
@@ -425,6 +430,7 @@ describe("backend user notification planner", () => {
 		).rejects.toThrow("external delivery write failed");
 
 		const runs = await fixture.app.db.select().from(taskRuns);
+		expect(runs).toHaveLength(1);
 		expect(
 			runs.filter((run) => run.type === "notification_email_decision"),
 		).toEqual([]);
@@ -608,15 +614,24 @@ describe("backend user notification planner", () => {
 		});
 
 		const planner = new BackendUserNotificationPlanner(fixture.app.db);
-		const planned = await planner.planForCommentEvent(
-			commentEvent({
-				siteId: site.id,
-				commentId: "comment-multi-config",
-				status: "pending",
-			}),
-		);
+		const event = commentEvent({
+			siteId: site.id,
+			commentId: "comment-multi-config",
+			status: "pending",
+		});
+		const planned = await planner.planForCommentEvent(event);
+		const repeated = await planner.planForCommentEvent(event);
 
 		expect(planned.tasks).toHaveLength(3);
+		expect(planned.tasks.map((task) => task.maxAttempts)).toEqual([3, 3, 3]);
+		expect(planned.createdCount).toBe(3);
+		expect(repeated.createdCount).toBe(0);
+		expect(repeated.deliveries.map(({ id }) => id).sort()).toEqual(
+			planned.deliveries.map(({ id }) => id).sort(),
+		);
+		expect(
+			await fixture.app.db.select().from(notificationDeliveries),
+		).toHaveLength(3);
 		expect(planned.tasks.map((task) => task.idempotencyKey).sort()).toEqual([
 			"backend_user_comment:comment-multi-config:external:webhook:feishu:webhook:feishu:admin_comment_pending",
 			"backend_user_comment:comment-multi-config:external:wxpusher:audit:wxpusher:audit:admin_comment_pending",

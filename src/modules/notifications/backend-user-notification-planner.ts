@@ -407,55 +407,57 @@ export class BackendUserNotificationPlanner {
 				channelConfigId: config.id,
 				event: adminEvent,
 			});
-			const task = await this.tasks.create({
-				type: taskTypeForEvent(adminEvent),
-				category: "notification",
-				siteId: event.siteId,
-				siteKey: event.siteKey,
-				subjectType: "comment",
-				subjectId: event.commentId,
-				idempotencyKey: key,
-				payloadSummary: {
-					event: adminEvent,
-					siteId: event.siteId,
-					channel: config.type,
-					channelConfigId: config.id,
-					channelConfigName: config.name,
-				},
-				payload: {
-					event: adminEvent,
+			const created = await this.tasks.createNotificationTaskWithDelivery({
+				task: {
+					type: taskTypeForEvent(adminEvent),
 					siteId: event.siteId,
 					siteKey: event.siteKey,
-					pageKey: event.pageKey,
-					commentId: event.commentId,
+					subjectType: "comment",
+					subjectId: event.commentId,
+					idempotencyKey: key,
+					maxAttempts: 3,
+					retryDelaySec: 15,
+					payloadSummary: {
+						event: adminEvent,
+						siteId: event.siteId,
+						channel: config.type,
+						channelConfigId: config.id,
+						channelConfigName: config.name,
+					},
+					payload: {
+						event: adminEvent,
+						siteId: event.siteId,
+						siteKey: event.siteKey,
+						pageKey: event.pageKey,
+						commentId: event.commentId,
+						channel: config.type,
+						channelConfigId: config.id,
+						channelConfigName: config.name,
+						includeCommentContent: "summary",
+						commentSnapshot: snapshotForContentLevel(
+							event.commentSnapshot ?? null,
+							"summary",
+						),
+						contentRaw: event.contentRaw
+							? Array.from(event.contentRaw).slice(0, 501).join("")
+							: event.contentRaw,
+					},
+				},
+				delivery: {
 					channel: config.type,
-					channelConfigId: config.id,
-					channelConfigName: config.name,
-					includeCommentContent: "summary",
-					commentSnapshot: snapshotForContentLevel(
-						event.commentSnapshot ?? null,
-						"summary",
-					),
-					contentRaw: event.contentRaw
-						? Array.from(event.contentRaw).slice(0, 501).join("")
-						: event.contentRaw,
+					channelConfigRef: config.id,
+					channelConfigNameSnapshot: config.name,
+					recipientType: "external_target",
+					recipientUserId: null,
+					recipientAddressSnapshot: channelTargetSnapshot(config),
+					recipientIdentityKey: `external_target:${config.id}`,
+					eventFamily: adminEvent,
+					templateKey: templateKeyForEvent(adminEvent),
 				},
 			});
-			tasks.push(task);
-			createdCount += 1;
-			const delivery = await this.tasks.createDelivery({
-				taskRunId: task.id,
-				channel: config.type,
-				channelConfigRef: config.id,
-				channelConfigNameSnapshot: config.name,
-				recipientType: "external_target",
-				recipientUserId: null,
-				recipientAddressSnapshot: channelTargetSnapshot(config),
-				recipientIdentityKey: `external_target:${config.id}`,
-				eventFamily: adminEvent,
-				templateKey: templateKeyForEvent(adminEvent),
-			});
-			deliveries.push({ ...delivery, event: adminEvent });
+			tasks.push(created.task);
+			if (created.created) createdCount += 1;
+			deliveries.push({ ...created.delivery, event: adminEvent });
 		}
 
 		return {

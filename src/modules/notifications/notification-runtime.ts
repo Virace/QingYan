@@ -99,7 +99,7 @@ export class NotificationRuntime {
 		try {
 			const processed = await this.input.worker.runNextNotificationTask({
 				limit: this.input.claimLimit ?? DEFAULT_CLAIM_LIMIT,
-				now,
+				now: this.input.now ? now : undefined,
 			});
 			this.snapshot = {
 				...this.snapshot,

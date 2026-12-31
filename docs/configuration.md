@@ -284,7 +284,11 @@ Admin Console API 会返回 logging、mail、notifications、captcha、ipRegion�
 Webhook/WxPusher。测试的 `passed` / delivery `sent` 只表示邮件服务商接受请求，不证明进入
 收件箱；最后仍需人工核对两个收件箱、垃圾邮件和退信。
 
-队列默认后端是 `database`，会把任务写入 `task_runs` 并把投递写入 `notification_deliveries`，任务中心从这两个表展示通知任务状态。通知任务、投递和首条事件原子创建；worker 完成外部发送后，再把投递结果、父任务状态和事件原子提交，网络请求不占用数据库事务。评论邮件明确决定不发送时也会留下终态 decision task，供评论管理和任务中心复用同一业务状态投影。可选后端 `bullmq` 需要单独部署 Redis 并在运行环境中提供 Redis 连接配置；BullMQ 只负责队列传递，业务 planner、worker、delivery projection 和任务中心仍使用相同数据模型。未选择 BullMQ 时，Redis 不是必需依赖。
+当前只使用数据库队列 `database`，会把任务写入 `task_runs` 并把投递写入 `notification_deliveries`，任务中心从这两个表展示通知任务状态。通知任务、投递和首条事件原子创建；worker 完成外部发送后，再把投递结果、父任务状态和事件原子提交，网络请求不占用数据库事务。评论邮件明确决定不发送时也会留下终态 decision task，供评论管理和任务中心复用同一业务状态投影。旧值 `bullmq` 仍可读取。可在“系统设置 → 发送服务 → 高级发送设置”选择“内置处理”并应用更改，既有任务保留。
+
+单实例 worker 按服务商已接受的业务投递计数。全局与同一渠道实例按滚动 60 秒，站点按滚动 1 小时，同一渠道同一收件人另有最小间隔。各渠道日预算在 UTC 零点重置。低优先级任务从创建时计算一次延迟。超限会推迟到允许的时间，延期和失败不扣预算，重试成功计一次。手动通道测试不占业务额度。评论者提醒在发送前复查订阅状态。
+
+评论 Webhook 和 WxPusher 单次最多等待 10 秒，不跟随重定向。网络临时故障、408、429 和服务端错误最多共尝试 3 次，间隔 15、30 秒。Webhook 请求头 `x-qingyan-event-id` 在重试间保持不变，接收端可据此去重。模板可以通过 `{{json event}}` 加入 `id`、`type`、`siteKey`、`commentId` 和 `occurredAt`。原模板继续生效。仅新待审和直接发布触发站点通知，后续审核通过的留言由[远端助手定期回查](automation.md)。
 
 通知任务状态固定为 `queued`、`delayed`、`running`、`retrying`、`succeeded`、`failed`、`suppressed`、`cancelled`。通知接收目标类型包含 `backend_user`、`commenter`、`external_target`、`test`。邮件按事件选择的站点人员创建一人一份投递；Webhook/WxPusher 按事件选择的目标各创建一份投递，不再与人员做笛卡尔组合。任务和投递会记录 `channelConfigId` / `channelConfigName` 快照，用于区分多个同类型发送目标。
 
@@ -364,7 +368,7 @@ QingYan 不要求为普通访客建立用户模型。若内容站点希望避免
 
 后台 QingYan/WordPress 导入导出、安装 export 恢复、站点导入导出 CLI 和所有定时备份已撤下。旧 SQLite 配置由启动前检测识别并提示离线转换，不能直接交给 PostgreSQL schema 迁移器。
 
-SQLite 到 PostgreSQL 使用独立 `pnpm db:convert` 或构建后的 `node dist/modules/database-conversion/main.js`。原始 SQLite、配置、资源和退役历史完整归档；转换核对通过后才生成可切换配置，配置切换使用独立操作。准确参数见 [离线转换与切换](postgresql-conversion.md)。
+SQLite 到 PostgreSQL 使用独立 `aube run db:convert` 或构建后的 `node dist/modules/database-conversion/main.js`。原始 SQLite、配置、资源和退役历史完整归档；转换核对通过后才生成可切换配置，配置切换使用独立操作。准确参数见 [离线转换与切换](postgresql-conversion.md)。
 
 日常整实例备份与升级前备份共用 PostgreSQL `pg_dump -Fc`，包含配置、安装锁、必要本地资源、版本与 manifest。恢复使用 `pg_restore` 展开备份，由 `psql` 在同一事务内写入预建空目标库、资源路径与恢复收据，再生成独立新配置。同一次恢复中断后可凭恢复目录与数据库收据重试，配置切换单独执行。停写命令与恢复步骤见 [部署指南](deployment.md#备份与恢复)。
 
@@ -385,7 +389,7 @@ confirmed upgrade 的写入顺序固定为：重新检测状态、创建 partial
 CLI 仍是底层运维入口：
 
 ```bash
-pnpm qingyan:upgrade -- --dry-run --config config/qingyan.yml
+aube run qingyan:upgrade --dry-run --config config/qingyan.yml
 qyctl upgrade --yes --service-stopped --config config/qingyan.yml --backup-dir ./backup/upgrade
 ```
 
@@ -419,7 +423,7 @@ qyctl restart
 
 `qyctl upgrade` 只执行数据升级，不下载或替换程序文件。`qyctl update check` 只检测 `Virace/QingYan` published release，并同时输出当前版本和最新版本。Docker Compose 的实际更新统一运行 `./scripts/update.sh`；脚本负责预检、整站备份、Release 切换、镜像构建、UpgradePlan 确认、数据升级和健康验收。
 
-更新器的 `--network-profile auto|official|cn` 只控制镜像构建阶段的 APT、Corepack 和 pnpm 下载地址，不改写 Git origin 或 Docker 基础镜像来源。完整备份包含数据库 dump、配置文件、安装锁、必要资源和 manifest。容器使用 `--service-stopped` 前必须由 Compose 停止业务服务；该标志表示运维已完成停写，不会替你停止容器。
+更新器的 `--network-profile auto|official|cn` 只控制镜像构建阶段的 APT、Aube 与项目依赖的下载地址，不改写 Git origin 或 Docker 基础镜像来源。完整备份包含数据库 dump、配置文件、安装锁、必要资源和 manifest。容器使用 `--service-stopped` 前必须由 Compose 停止业务服务；该标志表示运维已完成停写，不会替你停止容器。
 
 ### Release 更新规则
 
@@ -431,7 +435,7 @@ qyctl restart
 
 ## Dev Mode
 
-`pnpm dev` 默认启用 dev mode，并提供固定开发管理员账号：
+`aube run dev` 默认启用 dev mode，并提供固定开发管理员账号：
 
 ```text
 username: admin
@@ -466,10 +470,10 @@ QINGYAN_DATABASE_MODE=none
 ## 常用命令
 
 ```bash
-pnpm config:check
-pnpm config:check:local
-pnpm db:generate
-pnpm db:migrate
-pnpm dev
-pnpm test:smoke
+aube run config:check
+aube run config:check:local
+aube run db:generate
+aube run db:migrate
+aube run dev
+aube run test:smoke
 ```

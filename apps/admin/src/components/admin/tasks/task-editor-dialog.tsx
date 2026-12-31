@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
 import { Dialog } from "@radix-ui/themes";
-
+import { useEffect, useMemo, useState } from "react";
 import type { NotificationChannelConfig } from "@/api/admin";
+import { ApiError } from "@/api/client";
 import type {
 	ScheduledTaskProjection,
 	ScheduledTaskWriteInput,
@@ -9,14 +9,14 @@ import type {
 	TaskTriggerInput,
 	TaskTypeDefinition,
 } from "@/api/tasks";
-import { ApiError } from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 
-import { Field, inputClass, textareaClass } from "../shared/admin-ui";
+import { Field, textareaClass } from "../shared/admin-ui";
 import { formatDateTimeLocalValue } from "../shared/time-format";
-import { TaskTypePayloadForm } from "./task-type-forms";
 import { scheduleKindLabels } from "./task-status-badge";
+import { TaskTypePayloadForm } from "./task-type-forms";
 
 const scheduleKinds: TaskScheduleKind[] = [
 	"manual_only",
@@ -279,18 +279,17 @@ export function TaskEditorDialog({
 					<section className="grid gap-3 rounded-md border bg-muted/20 p-3 md:grid-cols-2">
 						<h3 className="text-sm font-semibold md:col-span-2">1. 任务类型</h3>
 						<Field label="类型" error={fieldError(saveError, "type")}>
-							<select
-								className={inputClass}
+							<Select
 								value={draft.type}
 								disabled={mode === "edit" || lockedType}
-								onChange={(event) => changeType(event.target.value)}
+								onValueChange={(value) => changeType(value)}
 							>
 								{definitions.map((definition) => (
-									<option key={definition.type} value={definition.type}>
+									<SelectItem key={definition.type} value={definition.type}>
 										{definition.label}
-									</option>
+									</SelectItem>
 								))}
-							</select>
+							</Select>
 						</Field>
 						<div className="rounded-md border bg-background p-3 text-sm leading-6 text-muted-foreground">
 							{selectedDefinition?.description ?? "暂无任务类型说明。"}
@@ -308,21 +307,20 @@ export function TaskEditorDialog({
 							/>
 						</Field>
 						<Field label="范围">
-							<select
-								className={inputClass}
+							<Select
 								value={draft.scopeKind}
 								disabled={lockedSite}
-								onChange={(event) =>
+								onValueChange={(value) =>
 									updateDraft({
-										scopeKind: event.target.value,
-										siteKey: event.target.value === "site" ? siteKey : null,
-										scope: event.target.value === "site" ? { siteKey } : {},
+										scopeKind: value,
+										siteKey: value === "site" ? siteKey : null,
+										scope: value === "site" ? { siteKey } : {},
 									})
 								}
 							>
-								<option value="global">全局</option>
-								<option value="site">当前站点</option>
-							</select>
+								<SelectItem value="global">全局</SelectItem>
+								<SelectItem value="site">当前站点</SelectItem>
+							</Select>
 						</Field>
 						<Field label="描述">
 							<textarea
@@ -334,17 +332,16 @@ export function TaskEditorDialog({
 							/>
 						</Field>
 						<Field label="启用状态">
-							<select
-								className={inputClass}
+							<Select
 								value={draft.enabled ? "enabled" : "disabled"}
 								disabled={draft.enabled && lockedDisable}
-								onChange={(event) =>
-									updateDraft({ enabled: event.target.value === "enabled" })
+								onValueChange={(value) =>
+									updateDraft({ enabled: value === "enabled" })
 								}
 							>
-								<option value="disabled">保存为停用</option>
-								<option value="enabled">保存后启用</option>
-							</select>
+								<SelectItem value="disabled">保存为停用</SelectItem>
+								<SelectItem value="enabled">保存后启用</SelectItem>
+							</Select>
 						</Field>
 					</section>
 
@@ -381,12 +378,11 @@ export function TaskEditorDialog({
 					<section className="grid gap-3 rounded-md border bg-muted/20 p-3 md:grid-cols-3">
 						<h3 className="text-sm font-semibold md:col-span-3">4. 调度</h3>
 						<Field label="调度类型">
-							<select
-								className={inputClass}
+							<Select
 								value={draft.scheduleKind}
-								onChange={(event) =>
+								onValueChange={(value) =>
 									updateDraft({
-										scheduleKind: event.target.value as TaskScheduleKind,
+										scheduleKind: value as TaskScheduleKind,
 										schedulePreset: null,
 										cronExpression: null,
 										trigger: {},
@@ -394,11 +390,11 @@ export function TaskEditorDialog({
 								}
 							>
 								{scheduleKinds.map((kind) => (
-									<option key={kind} value={kind}>
+									<SelectItem key={kind} value={kind}>
 										{scheduleKindLabels[kind]}
-									</option>
+									</SelectItem>
 								))}
-							</select>
+							</Select>
 						</Field>
 						{draft.scheduleKind === "once" ? (
 							<Field label="运行时间">
@@ -416,19 +412,18 @@ export function TaskEditorDialog({
 						{draft.scheduleKind === "interval" ? (
 							<>
 								<Field label="预设">
-									<select
-										className={inputClass}
+									<Select
 										value={draft.schedulePreset ?? ""}
-										onChange={(event) =>
+										onValueChange={(value) =>
 											updateDraft({
-												schedulePreset: event.target.value || null,
+												schedulePreset: value || null,
 											})
 										}
 									>
-										<option value="">自定义分钟数</option>
-										<option value="hourly">每小时</option>
-										<option value="every_2_hours">每 2 小时</option>
-									</select>
+										<SelectItem value="">自定义分钟数</SelectItem>
+										<SelectItem value="hourly">每小时</SelectItem>
+										<SelectItem value="every_2_hours">每 2 小时</SelectItem>
+									</Select>
 								</Field>
 								<Field
 									label="间隔分钟"

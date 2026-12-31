@@ -1,6 +1,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { createConnection } from "node:net";
+import path from "node:path";
 
 import { parse } from "yaml";
 
@@ -71,10 +72,6 @@ async function readDevConfig(
 	};
 }
 
-function pnpmCommand(): string {
-	return "pnpm";
-}
-
 function createProcessEnv(
 	overrides: Record<string, string> = {},
 ): NodeJS.ProcessEnv {
@@ -97,7 +94,7 @@ function startProcess(
 	args: string[],
 	environment: NodeJS.ProcessEnv = createProcessEnv(),
 ): ChildProcess {
-	const child = spawn(pnpmCommand(), args, {
+	const child = spawn(process.execPath, args, {
 		cwd: process.cwd(),
 		env: environment,
 		stdio: "inherit",
@@ -105,6 +102,7 @@ function startProcess(
 
 	child.on("error", (error) => {
 		console.error(`[${name}] failed to start:`, error);
+		stopAll(1);
 	});
 	child.on("exit", (code, signal) => {
 		if (!stopping) {
@@ -186,9 +184,14 @@ function stopAll(exitCode: number): void {
 	}
 	stopping = true;
 	for (const child of children) {
-		if (!child.killed) {
-			child.kill();
-		}
+		if (child.killed || child.exitCode !== null || !child.pid) continue;
+		if (process.platform === "win32") {
+			// watch 会再启动 API 进程，Windows 退出时需一并停止。
+			spawn("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], {
+				stdio: "ignore",
+				windowsHide: true,
+			}).on("error", () => child.kill());
+		} else child.kill();
 	}
 	process.exitCode = exitCode;
 }
@@ -209,7 +212,11 @@ async function main(): Promise<void> {
 		}
 
 		children.push(
-			startProcess("api", ["exec", "tsx", "watch", "src/server.ts"], devEnv),
+			startProcess(
+				"api",
+				["--watch", "--import", "tsx", "src/server.ts"],
+				devEnv,
+			),
 		);
 		return;
 	}
@@ -233,14 +240,25 @@ async function main(): Promise<void> {
 	}
 
 	children.push(
-		startProcess("api", ["exec", "tsx", "watch", "src/server.ts"], devEnv),
+		startProcess(
+			"api",
+			["--watch", "--import", "tsx", "src/server.ts"],
+			devEnv,
+		),
 	);
 	await waitForApiOrigin(apiOrigin);
 	console.log(`QingYan API dev server ready: ${apiOrigin}`);
 	children.push(
 		startProcess(
 			"admin",
-			["exec", "vite", "--config", "apps/admin/vite.config.ts"],
+			[
+				path.join(
+					path.dirname(require.resolve("vite/package.json")),
+					"bin/vite.js",
+				),
+				"--config",
+				"apps/admin/vite.config.ts",
+			],
 			createProcessEnv({
 				QINGYAN_ADMIN_BASE: adminBase,
 				QINGYAN_ADMIN_DEV_PATHS: buildAdminDevPaths(adminPath),

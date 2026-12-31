@@ -1761,28 +1761,6 @@ export class AdminRepository {
 		return this.getCommentRequestMetadata(commentId);
 	}
 
-	public async getCommentReplyContext(commentId: string) {
-		const [row] = await this.db
-			.select({
-				commentId: comments.id,
-				pageThreadId: comments.pageThreadId,
-				siteId: comments.siteId,
-				siteKey: sites.siteKey,
-				pageKey: pageThreads.pageKey,
-				verifiedAuthorJson: siteSettings.verifiedAuthorJson,
-				staffDisplayJson: siteSettings.staffDisplayJson,
-				moderationJson: siteSettings.moderationJson,
-			})
-			.from(comments)
-			.innerJoin(sites, eq(sites.id, comments.siteId))
-			.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
-			.innerJoin(siteSettings, eq(siteSettings.siteId, sites.id))
-			.where(and(eq(comments.id, commentId), isNull(comments.deletedAt)))
-			.limit(1);
-
-		return row;
-	}
-
 	public async updateComment(
 		commentId: string,
 		input: {

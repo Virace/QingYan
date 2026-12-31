@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-
 import {
 	type AdminPage,
 	type AdminPageSortBy,
@@ -25,15 +24,16 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { Select, SelectItem } from "@/components/ui/select";
 import { PaginationControls } from "../shared/admin-pagination";
-import { EmptyState, inputClass } from "../shared/admin-ui";
+import { EmptyState } from "../shared/admin-ui";
 import { useAdminConfirmDialog } from "../shared/confirm-dialog";
 import { ExternalLinkText } from "../shared/external-link-text";
 import {
+	type PageStatusFilter,
 	pageSortOptions,
 	pageStatusLabel,
 	pageStatusOptions,
-	type PageStatusFilter,
 	ResourceFilters,
 	usePaginationState,
 } from "./collection-shared";
@@ -223,21 +223,20 @@ export function PagesPage({
 				/>
 				<label className="grid gap-1 text-sm md:max-w-xs">
 					<span className="text-muted-foreground">页面状态</span>
-					<select
+					<Select
 						aria-label="页面状态"
-						className={inputClass}
 						value={status}
-						onChange={(event) => {
-							setStatus(event.target.value as PageStatusFilter);
+						onValueChange={(value) => {
+							setStatus(value as PageStatusFilter);
 							pagePagination.resetPage();
 						}}
 					>
 						{pageStatusOptions.map((option) => (
-							<option key={option.value} value={option.value}>
+							<SelectItem key={option.value} value={option.value}>
 								{option.label}
-							</option>
+							</SelectItem>
 						))}
-					</select>
+					</Select>
 				</label>
 				{status === "trash" ? (
 					<div className="flex justify-end">
@@ -254,34 +253,32 @@ export function PagesPage({
 				<div className="flex flex-col gap-3 md:flex-row">
 					<label className="grid gap-1 text-sm md:w-56">
 						<span className="text-muted-foreground">排序字段</span>
-						<select
-							className={inputClass}
+						<Select
 							value={sortBy}
-							onChange={(event) => {
-								setSortBy(event.target.value as AdminPageSortBy);
+							onValueChange={(value) => {
+								setSortBy(value as AdminPageSortBy);
 								pagePagination.resetPage();
 							}}
 						>
 							{pageSortOptions.map((option) => (
-								<option key={option.value} value={option.value}>
+								<SelectItem key={option.value} value={option.value}>
 									{option.label}
-								</option>
+								</SelectItem>
 							))}
-						</select>
+						</Select>
 					</label>
 					<label className="grid gap-1 text-sm md:w-36">
 						<span className="text-muted-foreground">排序方向</span>
-						<select
-							className={inputClass}
+						<Select
 							value={sortOrder}
-							onChange={(event) => {
-								setSortOrder(event.target.value as AdminPageSortOrder);
+							onValueChange={(value) => {
+								setSortOrder(value as AdminPageSortOrder);
 								pagePagination.resetPage();
 							}}
 						>
-							<option value="desc">降序</option>
-							<option value="asc">升序</option>
-						</select>
+							<SelectItem value="desc">降序</SelectItem>
+							<SelectItem value="asc">升序</SelectItem>
+						</Select>
 					</label>
 				</div>
 				<div className="grid gap-3 rounded-md border p-4">

@@ -1,8 +1,7 @@
 import type { TaskExecutionOptions } from "@/api/ops";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-
-import { inputClass } from "../shared/admin-ui";
+import { Select, SelectItem } from "@/components/ui/select";
 
 export interface TaskExecutionOptionsValue {
 	executionMode: "async";
@@ -78,15 +77,12 @@ export function TaskExecutionOptionsFields({
 		<div className="grid gap-3 rounded-md border bg-muted/20 p-3 md:grid-cols-3">
 			<label className="grid gap-1 text-sm">
 				<span className="text-muted-foreground">执行方式</span>
-				<select
-					className={inputClass}
+				<Select
 					value={value.executionMode}
-					onChange={(event) =>
-						update({ executionMode: event.target.value as "async" })
-					}
+					onValueChange={(value) => update({ executionMode: value as "async" })}
 				>
-					<option value="async">异步任务</option>
-				</select>
+					<SelectItem value="async">异步任务</SelectItem>
+				</Select>
 			</label>
 			{showBatchSize ? (
 				<div className="grid gap-1 text-sm">

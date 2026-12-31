@@ -1,5 +1,0 @@
-onlyBuiltDependencies:
-  - esbuild
-  - ts-ip2region2
-overrides:
-  fast-uri: 3.1.2

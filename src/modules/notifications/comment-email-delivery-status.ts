@@ -261,6 +261,21 @@ function classifyDelivery(
 			message: null,
 		};
 	}
+	if (delivery.status === "suppressed") {
+		const reasonCode = asRecord(delivery.lastError).reasonCode;
+		if (
+			reasonCode === "commenter_unsubscribed" ||
+			reasonCode === "commenter_not_subscribed"
+		) {
+			return {
+				state: "not_sent",
+				phase: "not_sent",
+				reasonCode,
+				errorKind: null,
+				message: REASON_MESSAGES[reasonCode],
+			};
+		}
+	}
 	if (FAILED_TASK_STATUSES.has(task.status)) {
 		return {
 			state: "failed",

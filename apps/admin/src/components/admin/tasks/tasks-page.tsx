@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { PlusIcon, RefreshCwIcon } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-
 import { getSettings, listAdminUsers } from "@/api/admin";
 import { adminUiErrorMessage } from "@/api/client";
 import {
@@ -38,6 +37,7 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { Select, SelectItem } from "@/components/ui/select";
 
 import { PaginationControls } from "../shared/admin-pagination";
 import { EmptyState, inputClass } from "../shared/admin-ui";
@@ -503,70 +503,67 @@ export function TasksPage({
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">类型</span>
-										<select
-											className={inputClass}
+										<Select
 											value={definitionTypeFilter}
-											onChange={(event) => {
-												setDefinitionTypeFilter(event.target.value);
+											onValueChange={(value) => {
+												setDefinitionTypeFilter(value);
 												setDefinitionPage(0);
 											}}
 										>
-											<option value="">全部类型</option>
+											<SelectItem value="">全部类型</SelectItem>
 											{definitions.map((definition) => (
-												<option key={definition.type} value={definition.type}>
+												<SelectItem
+													key={definition.type}
+													value={definition.type}
+												>
 													{definition.label}
-												</option>
+												</SelectItem>
 											))}
-										</select>
+										</Select>
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">调度状态</span>
-										<select
-											className={inputClass}
+										<Select
 											value={definitionStatusFilter}
-											onChange={(event) => {
-												setDefinitionStatusFilter(
-													event.target.value as TaskRunStatus | "",
-												);
+											onValueChange={(value) => {
+												setDefinitionStatusFilter(value as TaskRunStatus | "");
 												setDefinitionPage(0);
 											}}
 										>
 											{taskStatuses.map(([value, label]) => (
-												<option key={value} value={value}>
+												<SelectItem key={value} value={value}>
 													{label}
-												</option>
+												</SelectItem>
 											))}
-										</select>
+										</Select>
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">范围</span>
-										<select
-											className={inputClass}
+										<Select
 											value={definitionScopeFilter}
-											onChange={(event) => {
-												setDefinitionScopeFilter(event.target.value);
+											onValueChange={(value) => {
+												setDefinitionScopeFilter(value);
 												setDefinitionPage(0);
 											}}
 										>
-											<option value="">全部范围</option>
-											<option value="global">全局</option>
-											<option value="site">站点</option>
-										</select>
+											<SelectItem value="">全部范围</SelectItem>
+											<SelectItem value="global">全局</SelectItem>
+											<SelectItem value="site">站点</SelectItem>
+										</Select>
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">可见性</span>
-										<select
-											className={inputClass}
+										<Select
 											value={definitionVisibilityFilter}
-											onChange={(event) => {
-												setDefinitionVisibilityFilter(event.target.value);
+											onValueChange={(value) => {
+												setDefinitionVisibilityFilter(value);
 												setDefinitionPage(0);
 											}}
 										>
-											<option value="">全部</option>
-											<option value="owned">可管理</option>
-											<option value="summary">摘要</option>
-										</select>
+											<SelectItem value="">全部</SelectItem>
+											<SelectItem value="owned">可管理</SelectItem>
+											<SelectItem value="summary">摘要</SelectItem>
+										</Select>
 									</label>
 									<div className="flex items-end">
 										<Button
@@ -642,55 +639,53 @@ export function TasksPage({
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">类型</span>
-										<select
-											className={inputClass}
+										<Select
 											value={runTypeFilter}
-											onChange={(event) => {
-												setRunTypeFilter(event.target.value);
+											onValueChange={(value) => {
+												setRunTypeFilter(value);
 												setRunPage(0);
 											}}
 										>
-											<option value="">全部类型</option>
+											<SelectItem value="">全部类型</SelectItem>
 											{definitions.map((definition) => (
-												<option key={definition.type} value={definition.type}>
+												<SelectItem
+													key={definition.type}
+													value={definition.type}
+												>
 													{definition.label}
-												</option>
+												</SelectItem>
 											))}
-										</select>
+										</Select>
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">状态</span>
-										<select
-											className={inputClass}
+										<Select
 											value={runStatusFilter}
-											onChange={(event) => {
-												setRunStatusFilter(
-													event.target.value as TaskRunStatus | "",
-												);
+											onValueChange={(value) => {
+												setRunStatusFilter(value as TaskRunStatus | "");
 												setRunPage(0);
 											}}
 										>
 											{taskStatuses.map(([value, label]) => (
-												<option key={value} value={value}>
+												<SelectItem key={value} value={value}>
 													{label}
-												</option>
+												</SelectItem>
 											))}
-										</select>
+										</Select>
 									</label>
 									<label className="grid gap-1 text-sm">
 										<span className="text-muted-foreground">站点</span>
-										<select
-											className={inputClass}
+										<Select
 											value={runSiteFilter}
-											onChange={(event) => {
-												setRunSiteFilter(event.target.value);
+											onValueChange={(value) => {
+												setRunSiteFilter(value);
 												setRunPage(0);
 											}}
 										>
-											<option value="">全部</option>
-											<option value="current">当前站点</option>
-											<option value="global">全局</option>
-										</select>
+											<SelectItem value="">全部</SelectItem>
+											<SelectItem value="current">当前站点</SelectItem>
+											<SelectItem value="global">全局</SelectItem>
+										</Select>
 									</label>
 									<div className="flex items-end">
 										<Button

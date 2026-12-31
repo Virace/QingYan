@@ -318,6 +318,8 @@ Admin Console 仅在详情打开、页面可见且摘要仍为 `processing` 时�
 
 ### `POST /api/admin/comments/{commentId}/reply`
 
+可选请求头 `Idempotency-Key` 接受 1 到 128 个可见 ASCII 字符（不含空格）。同一账号重试同一次回复使用原键，改目标或正文需用新键。父链不可见或达到深度限制时拒绝回复。
+
 使用当前有效账号资料回复评论，需要目标站点的 `comments.reply` 权限。回复绑定操作者账号并直接标记为 `approved`；可信作者展示开启时使用站点徽标，关闭时仍可回复且不展示徽标。
 
 请求：
@@ -1443,7 +1445,7 @@ AdminSystemSettings
 
 `mail.enabled`、`mail.smtp.*` 和 `mail.commentFormat` 是 system owner，影响实例级邮件发送能力。`commentFormat` 为 `text | html`，默认 `text`，决定三类评论邮件使用的已保存模板变体及 MIME 格式。模板与安全事件上下文在首次尝试时持久化，重试沿用；退订令牌仅临时签发，不写入任务 payload。站点级通知设置拆分为 `notifications.commenter.replyEmailEnabled` 和 `notifications.backend.enabled`：前者只控制普通评论者回复邮件订阅能力，后者只控制后台用户通知任务创建。
 
-`notifications.delivery.queueBackend` 默认是 `database`。选择 `bullmq` 时需要部署 Redis 并配置相应运行环境；BullMQ 只影响队列后端，不改变 planner、delivery projection、worker 状态模型或任务中心展示。
+`notifications.delivery.queueBackend` 只允许写入 `database`。读到旧值 `bullmq` 时，后台提示切回内置处理。分区更新省略该字段即可保留原值。
 
 Webhook 和 WxPusher 的 canonical 配置模型是 `notifications.channelConfigs[]`。每个元素是一条实例级发送目标，例如 `webhook:feishu`、`webhook:ops`、`wxpusher:audit`；站点设置再通过事件的 `externalChannelConfigIds[]` 选择目标。`email:default` 是只读默认邮件实例，GET 会返回，PUT 可原样带回但不会作为可编辑实例落库。Webhook/WxPusher 的 `secretConfig.secret`、`secretConfig.appToken` 是 secret 字段，GET 响应只返回 `secretConfigured` 状态；PUT 省略或提交空 `secretConfig` 会保留已有密钥。
 

@@ -6,6 +6,11 @@ import {
 	resetAdminEntrance,
 	resetAdminPasswordWithGenerated,
 } from "../modules/admin/bootstrap-admin-ops";
+import {
+	createAutomationToken,
+	listAutomationTokens,
+	revokeAutomationToken,
+} from "../modules/automation/tokens";
 import { FullBackupService } from "../modules/backup/full-backup-service";
 import { RestoreService } from "../modules/backup/restore-service";
 import { GitHubReleaseClient } from "../modules/ops/github-release-client";
@@ -60,6 +65,7 @@ function parseArgs(args: string[]): ParsedArgs {
 		const name = arg.slice(2);
 		if (
 			name === "yes" ||
+			name === "reply" ||
 			name === "dry-run" ||
 			name === "help" ||
 			name === "recover" ||
@@ -116,6 +122,9 @@ function cliUsage(): string[] {
 		"  qyctl info",
 		"  qyctl admin repass [password]",
 		"  qyctl admin entrance [path]",
+		"  qyctl automation create --site-key <key> --username <user> --name <label> [--days <1-365>] [--reply] --yes",
+		"  qyctl automation list",
+		"  qyctl automation revoke <id> --yes",
 		"  qyctl backup <file> --yes",
 		"  qyctl restore <file> --dry-run | --yes --target-config <file> --output-config <file>",
 		"  qyctl upgrade [--dry-run] [--yes]",
@@ -230,6 +239,46 @@ async function commandAdmin(
 				`控制台入口：${publicAdminUrl(runtime.config.server.publicBaseUrl, result.consolePath)}`,
 			);
 		});
+	});
+	return 0;
+}
+
+async function commandAutomation(
+	parsed: ParsedArgs,
+	deps: Required<CliDeps>,
+): Promise<number> {
+	const [, action, id] = parsed.positionals;
+	if (action !== "list" && action !== "create" && action !== "revoke")
+		throw new Error("Usage: qyctl automation <create|list|revoke>");
+	if (
+		action !== "list" &&
+		(!hasFlag(parsed, "yes") || hasFlag(parsed, "dry-run"))
+	)
+		throw new Error("请用 --yes 确认签发或撤销令牌。");
+	await withRuntime(parsed, deps, async ({ db }) => {
+		if (action === "list") {
+			deps.output.stdout.push(
+				JSON.stringify(await listAutomationTokens(db), null, 2),
+			);
+		} else if (action === "revoke") {
+			if (!id) throw new Error("Usage: qyctl automation revoke <id> --yes");
+			await revokeAutomationToken(db, id);
+			deps.output.stdout.push("令牌已撤销。");
+		} else {
+			const siteKey = flagString(parsed, "site-key");
+			const username = flagString(parsed, "username");
+			const name = flagString(parsed, "name");
+			if (!siteKey || !username || !name || id)
+				throw new Error("签发时请指定 --site-key、--username 和 --name。");
+			const result = await createAutomationToken(db, {
+				siteKey,
+				username,
+				name,
+				days: Number(flagString(parsed, "days") ?? 30),
+				allowReply: hasFlag(parsed, "reply"),
+			});
+			deps.output.stdout.push(JSON.stringify(result));
+		}
 	});
 	return 0;
 }
@@ -549,6 +598,8 @@ export async function runCli(
 			exitCode = await commandInfo(parsed, fullDeps);
 		} else if (command === "admin") {
 			exitCode = await commandAdmin(parsed, fullDeps);
+		} else if (command === "automation") {
+			exitCode = await commandAutomation(parsed, fullDeps);
 		} else if (
 			command === "status" ||
 			command === "start" ||

@@ -4,7 +4,7 @@ import type {
 	NotificationChannelAdapter,
 	NotificationChannelSendInput,
 } from "./types";
-import type { NotificationFetch } from "./webhook-channel";
+import { type NotificationFetch, postNotification } from "./webhook-channel";
 
 export class WxPusherNotificationChannel implements NotificationChannelAdapter {
 	public constructor(
@@ -25,25 +25,16 @@ export class WxPusherNotificationChannel implements NotificationChannelAdapter {
 				"WxPusher app token is required.",
 			);
 		}
-		const response = await this.fetcher(
+		return postNotification(
+			this.fetcher,
 			this.settings.apiUrl ?? "https://wxpusher.zjiecode.com/api/send/message",
-			{
-				method: "POST",
-				headers: {
-					"content-type": "application/json",
-				},
-				body: JSON.stringify({
-					appToken: this.settings.appToken,
-					content: input.body,
-					summary: input.subject,
-					contentType: input.format === "html" ? 2 : 1,
-					uids: [input.to],
-				}),
-			},
+			JSON.stringify({
+				appToken: this.settings.appToken,
+				content: input.body,
+				summary: input.subject,
+				contentType: input.format === "html" ? 2 : 1,
+				uids: [input.to],
+			}),
 		);
-		if (response.status >= 400) {
-			throw { statusCode: response.status };
-		}
-		return { providerMessageId: null };
 	}
 }

@@ -30,6 +30,7 @@ import {
 	resolvePublicCommentStatus,
 } from "./moderation-types";
 import { isSystemMailUsable } from "./public-contract";
+import { assertReplyAllowed, getReplyTarget } from "./reply-policy";
 import type { CommentsRepository } from "./repository";
 import { SecuritySubjectService } from "./security-subject";
 import { mergeVerifiedAuthorSettings } from "./verified-author";
@@ -211,19 +212,12 @@ export class CommentsWriteService {
 					})
 				).authorization;
 			if (input.parentCommentId) {
-				const existingThread = await this.readRepository.getPageThread({
+				const db = this.writeRepository.database;
+				const target = await getReplyTarget(db, input.parentCommentId, {
 					siteId: site.id,
 					pageKey: input.pageKey,
 				});
-				const parent = await this.writeRepository.getCommentById(
-					input.parentCommentId,
-				);
-				if (
-					!parent ||
-					parent.siteId !== site.id ||
-					parent.pageThreadId !== existingThread?.id
-				)
-					throw new ResourceNotFoundError("COMMENT_NOT_FOUND", "评论不存在。");
+				await assertReplyAllowed(db, target, "public");
 			}
 			const metadata = await resolveRequestMetadata({
 				resolver: this.metadataResolver,
@@ -331,6 +325,15 @@ export class CommentsWriteService {
 					const reader = this.readRepository.withDatabase(tx);
 					const writer = new CommentsWriteRepository(tx);
 					await writer.consumeCaptchaAuthorization(authorization);
+					// 外部审核期间父链可能变化，入库前重新锁定并核对。
+					if (input.parentCommentId) {
+						const target = await getReplyTarget(tx, input.parentCommentId, {
+							siteId: site.id,
+							pageKey: input.pageKey,
+							lock: true,
+						});
+						await assertReplyAllowed(tx, target, "public", { lock: true });
+					}
 					const thread = await reader.getOrCreatePageThread({
 						siteId: site.id,
 						pageKey: input.pageKey,

@@ -7,7 +7,8 @@ import {
 } from "@/api/admin";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Field, inputClass, SettingsSection } from "../shared/admin-ui";
+import { Select, SelectItem } from "@/components/ui/select";
+import { Field, SettingsSection } from "../shared/admin-ui";
 
 function useRuleKeys() {
 	const keys = useRef(new WeakMap<object, string>());
@@ -53,13 +54,12 @@ function RuleList({
 					className="grid min-w-0 items-end gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto_auto]"
 				>
 					<Field label={`${label} ${index + 1} 类型`}>
-						<select
-							className={inputClass}
+						<Select
 							value={rule.type}
-							onChange={(event) =>
+							onValueChange={(value) =>
 								replace(
 									index,
-									event.target.value === "email"
+									value === "email"
 										? { type: "email", value: rule.value }
 										: {
 												type: "domain",
@@ -69,9 +69,9 @@ function RuleList({
 								)
 							}
 						>
-							<option value="domain">邮箱域名</option>
-							<option value="email">完整邮箱</option>
-						</select>
+							<SelectItem value="domain">邮箱域名</SelectItem>
+							<SelectItem value="email">完整邮箱</SelectItem>
+						</Select>
 					</Field>
 					<Field label={`${label} ${index + 1} 内容`}>
 						<Input
@@ -169,19 +169,18 @@ export function CommentEmailPolicyEditor({
 		>
 			<div className="grid min-w-0 gap-5">
 				<Field label="访客邮箱来源">
-					<select
-						className={`${inputClass} max-w-lg`}
+					<Select
 						value={policy.mode}
-						onChange={(event) =>
+						onValueChange={(value) =>
 							onChange({
 								...policy,
-								mode: event.target.value as CommentEmailPolicy["mode"],
+								mode: value as CommentEmailPolicy["mode"],
 							})
 						}
 					>
-						<option value="allow_all">允许各来源，可指定禁用项</option>
-						<option value="allow_selected">仅允许指定来源</option>
-					</select>
+						<SelectItem value="allow_all">允许各来源，可指定禁用项</SelectItem>
+						<SelectItem value="allow_selected">仅允许指定来源</SelectItem>
+					</Select>
 				</Field>
 				<RuleList
 					label="允许项"
@@ -285,16 +284,13 @@ export function CommentEmailPolicyEditor({
 					<p className="text-sm font-semibold">草稿匹配预览</p>
 					<div className="grid max-w-3xl items-end gap-2 sm:grid-cols-[10rem_minmax(0,1fr)_auto]">
 						<Field label="预览身份">
-							<select
-								className={inputClass}
+							<Select
 								value={identity}
-								onChange={(event) =>
-									setIdentity(event.target.value as typeof identity)
-								}
+								onValueChange={(value) => setIdentity(value as typeof identity)}
 							>
-								<option value="visitor">普通访客</option>
-								<option value="current_account">当前账号</option>
-							</select>
+								<SelectItem value="visitor">普通访客</SelectItem>
+								<SelectItem value="current_account">当前账号</SelectItem>
+							</Select>
 						</Field>
 						<Field label={identity === "visitor" ? "访客邮箱" : "当前账号邮箱"}>
 							<Input

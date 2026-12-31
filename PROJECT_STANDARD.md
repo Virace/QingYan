@@ -19,64 +19,64 @@
 
 ### 技术基线
 
-- Node.js `>=24.0.0`，包管理器为 `pnpm@10.33.0`，锁文件为 `pnpm-lock.yaml`。
-- 服务端为 Fastify 5 + TypeScript 6 + Zod 4 + Drizzle ORM，运行时数据库为 PostgreSQL 18（Drizzle pg-core + node-postgres Pool）。
+- Node.js `>=24.0.0`，用 mise 选择 Node 和 Aube，提交 `aube-lock.yaml`、`aube-workspace.yaml` 和关联的依赖补丁。当前开发环境使用 Node 26。
+- 服务端为 Fastify 5 + TypeScript 7 + Zod 4 + Drizzle ORM，运行时数据库为 PostgreSQL 18（Drizzle pg-core + node-postgres Pool）。
 - 服务端编译目标为 ES2022，`NodeNext` 解析；仓库未声明 ESM package，`dist/` 服务端输出为 CommonJS。
 - Admin Console 为 React 19 + Vite 8 + Tailwind CSS 4；Admin TypeScript 使用 Bundler 模块解析，构建产物写入 `dist/admin`。
-- Vitest 4 覆盖单元、API、仓储、迁移和 CLI 行为；Playwright 1.60 负责 Admin Chromium 系统流程。
+- Vitest 5 覆盖单元、API、仓储、迁移和 CLI 行为。Playwright 1.66 负责 Admin Chromium 系统流程。
 - Biome 2.4 负责格式和静态检查，`biome.json` 显式启用 Tailwind 指令解析。
 
 ### 安装与开发
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm dev
-pnpm dev:api
-pnpm dev:admin
+aube install --frozen-lockfile
+aube run dev
+aube run dev:api
+aube run dev:admin
 ```
 
 ### 格式、静态检查与类型检查
 
 ```bash
-pnpm format
-pnpm format:check
-pnpm lint
-pnpm typecheck:server
-pnpm typecheck:admin
-pnpm typecheck
+aube run format
+aube run format:check
+aube run lint
+aube run typecheck:server
+aube run typecheck:admin
+aube run typecheck
 ```
 
-`pnpm typecheck` 必须同时覆盖服务端、脚本、Vitest 测试和 Admin Console。只运行一个目标的命令是开发期定向检查，不能替代交付前的完整类型检查。
+`aube run typecheck` 必须同时覆盖服务端、脚本、Vitest 测试和 Admin Console。只运行一个目标的命令是开发期定向检查，不能替代交付前的完整类型检查。
 
 ### 测试与构建
 
 ```bash
-pnpm test
-pnpm exec vitest run --config vitest.config.ts tests/unit/public-path.test.ts
-pnpm test:smoke
-pnpm test:e2e
-pnpm test:system
-pnpm test:updater
-pnpm test:updater:real-git
-pnpm test:installer
-pnpm build
-pnpm config:check
-pnpm check
-pnpm check:system
+aube run test
+aube exec --no-install vitest run --config vitest.config.ts tests/unit/public-path.test.ts
+aube run test:smoke
+aube run test:e2e
+aube run test:system
+aube run test:updater
+aube run test:updater:real-git
+aube run test:installer
+aube run build
+aube run config:check
+aube run check
+aube run check:system
 ```
 
 - 数据库测试必须显式设置 `QINGYAN_TEST_DATABASE_URL`，指向隔离 PostgreSQL 测试实例。fixture 账号需有建库权限，仅为本轮生成的 `qingyan_test_<随机值>` 建库并清理，不得指向生产。初始化与命令见 `docs/deployment.md`。
-- 首次检出或缺少 `dist/admin/index.html` 时，先运行 `pnpm build:admin`，再执行 `pnpm test`、`pnpm check` 或 `pnpm check:system`。Admin 启动集成测试会访问真实构建页面，缺少产物时服务按合同返回 `ADMIN_UI_NOT_BUILT`。
-- `pnpm test` 运行 `tests/**/*.test.ts`。定向测试使用上面的 `pnpm exec vitest run --config vitest.config.ts <paths...>`；不要在 `pnpm test` 后加 `--`，当前脚本会把该形式错误地退化为完整测试集。
-- `pnpm test:smoke` 使用隔离 PostgreSQL，通过 Fastify 注入完成验证码、评论、审核和读取的核心链路。
-- `pnpm test:e2e` 启动本地 API 与 Admin Vite 服务，运行 Chromium 流程。
+- 首次检出或缺少 `dist/admin/index.html` 时，先运行 `aube run build:admin`，再执行 `aube run test`、`aube run check` 或 `aube run check:system`。Admin 启动集成测试会访问真实构建页面，缺少产物时服务按合同返回 `ADMIN_UI_NOT_BUILT`。
+- `aube run test` 运行 `tests/**/*.test.ts`。定向测试使用上面的 `aube exec --no-install vitest run --config vitest.config.ts <paths...>`。
+- `aube run test:smoke` 使用隔离 PostgreSQL，通过 Fastify 注入完成验证码、评论、审核和读取的核心链路。
+- `aube run test:e2e` 启动本地 API 与 Admin Vite 服务，运行 Chromium 流程。
 - Admin E2E 固定一个 worker 串行执行，避免受限容器按宿主 CPU 数启动多个浏览器，导致冷启动与交互累计超过用例期限。
-- `pnpm test:system` 串行运行 API/PostgreSQL 冒烟与 Admin E2E。
-- `pnpm test:updater` 与 `pnpm test:updater:real-git` 需要 Bash；后者还会在临时目录创建真实 Git 仓库。两者不访问真实部署。
-- `pnpm test:installer` 使用 Bash、Git 和 Node，在 `.temp/install-script/` 保留真实本地 Git 仓库、生成的部署文件及日志；验证安装、分离目录和缓存缺失时的更新，Docker/网络边界使用受控替身。
-- `pnpm test:smoke:commenter-email` 会使用已保存配置和真实邮件链路，只在明确准备好测试实例、收件地址和 SMTP 后手动运行，不进入默认门禁。
-- `pnpm check` 是默认交付门禁：格式、lint、完整类型检查、Vitest、构建和示例配置校验。
-- `pnpm check:system` 在默认交付门禁后继续运行系统测试；涉及 Admin 关键流程、启动链路或系统测试基础设施时使用。
+- `aube run test:system` 串行运行 API/PostgreSQL 冒烟与 Admin E2E。
+- `aube run test:updater` 与 `aube run test:updater:real-git` 需要 Bash；后者还会在临时目录创建真实 Git 仓库。两者不访问真实部署。
+- `aube run test:installer` 使用 Bash、Git 和 Node，在 `.temp/install-script/` 保留真实本地 Git 仓库、生成的部署文件及日志；验证安装、分离目录和缓存缺失时的更新，Docker/网络边界使用受控替身。
+- `aube run test:smoke:commenter-email` 会使用已保存配置和真实邮件链路，只在明确准备好测试实例、收件地址和 SMTP 后手动运行，不进入默认门禁。
+- `aube run check` 是默认交付门禁：格式、lint、完整类型检查、Vitest、构建和示例配置校验。
+- `aube run check:system` 在默认交付门禁后继续运行系统测试；涉及 Admin 关键流程、启动链路或系统测试基础设施时使用。
 
 ## 3. 代码组织
 
@@ -120,8 +120,8 @@ pnpm check:system
 - 服务端、脚本、测试或 Admin 代码改动至少运行相应定向测试、目标类型检查和 lint/format check。
 - 公开 API、schema、settings owner、secret、数据库或 upgrade lifecycle 变更必须遵守 `AGENTS.md` 的 SPEC、迁移与发布门禁。
 - Admin UI、设置、提示、错误恢复或保存模型变更必须按 `PRODUCT.md` 验收；API 级证据不能替代必要的浏览器或人工视觉确认。
-- 交付前默认运行 `pnpm check`；系统关键路径改动运行 `pnpm check:system`。Bash updater 变更另跑两个 updater 测试。
-- 安装脚本或分离部署布局变更另跑 `pnpm test:installer`；真实 Docker 构建启动、GitHub/代理网络属于专项验收，替身测试不能替代这些证据。
+- 交付前默认运行 `aube run check`；系统关键路径改动运行 `aube run check:system`。Bash updater 变更另跑两个 updater 测试。
+- 安装脚本或分离部署布局变更另跑 `aube run test:installer`；真实 Docker 构建启动、GitHub/代理网络属于专项验收，替身测试不能替代这些证据。
 
 ### 测试策略
 
@@ -158,5 +158,5 @@ pnpm check:system
 - QingYan 是 API-first 服务，但同仓库包含随服务端发布的 Admin SPA。纯 API 行为优先使用 `app.inject(...)`；只有浏览器交互、布局、路由或前端运行时风险才使用 Playwright。
 - 服务端保留 CommonJS 构建输出以匹配当前 `package.json` 与 Node 启动方式；Admin 继续使用 Vite ES modules。修改模块制度必须作为兼容性变更单独评估。
 - `skipLibCheck: true` 用于隔离第三方声明文件，不允许用它掩盖项目源码类型错误。
-- PostgreSQL 是唯一运行数据库合同；SQLite 仅用于独立离线转换与源数据验证；BullMQ/Redis 只替换队列传递边界，不改变 task/delivery 持久状态模型。
+- PostgreSQL 是唯一运行数据库合同；SQLite 仅用于独立离线转换与源数据验证。通知由内置数据库队列处理。
 - 项目已经进入 release 后 upgrade lifecycle。已发布迁移不得重写；同一待发布版本的迁移整理遵循 `AGENTS.md`。

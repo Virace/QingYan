@@ -1,8 +1,7 @@
-import { useId, useState } from "react";
 import { Dialog } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCwIcon, Undo2Icon } from "lucide-react";
-
+import { useId, useState } from "react";
 import { ApiError } from "@/api/client";
 import {
 	type DelayedDeletion,
@@ -19,8 +18,9 @@ import {
 	CardHeader,
 	CardTitle,
 } from "@/components/ui/card";
+import { Select, SelectItem } from "@/components/ui/select";
 import { PaginationControls } from "../shared/admin-pagination";
-import { EmptyState, inputClass } from "../shared/admin-ui";
+import { EmptyState } from "../shared/admin-ui";
 
 function formatTime(value: string) {
 	return new Date(value).toLocaleString("zh-CN", { hour12: false });
@@ -120,20 +120,19 @@ export function DeletionRecoveryPanel({
 						className="grid gap-1 text-sm w-full max-w-xs"
 					>
 						<span className="text-muted-foreground">删除记录</span>
-						<select
+						<Select
 							id={statusId}
-							className={inputClass}
 							value={status}
-							onChange={(event) => {
-								setStatus(event.target.value as DelayedDeletionStatus);
+							onValueChange={(value) => {
+								setStatus(value as DelayedDeletionStatus);
 								setPageIndex(0);
 								setNotice("");
 							}}
 						>
-							<option value="pending">待恢复</option>
-							<option value="restored">已恢复</option>
-							<option value="hard_deleted">已永久删除</option>
-						</select>
+							<SelectItem value="pending">待恢复</SelectItem>
+							<SelectItem value="restored">已恢复</SelectItem>
+							<SelectItem value="hard_deleted">已永久删除</SelectItem>
+						</Select>
 					</label>
 					<Button
 						variant="outline"

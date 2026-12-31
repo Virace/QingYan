@@ -25,7 +25,11 @@ describe("PostgreSQL structure migrations", () => {
 			]);
 			const state = await getDatabaseMigrationState(clients.pool);
 			expect(state).toEqual({
-				applied: ["0000_initial.sql", "0001_api_abuse_and_email_policy.sql"],
+				applied: [
+					"0000_initial.sql",
+					"0001_api_abuse_and_email_policy.sql",
+					"0002_automation.sql",
+				],
 				pending: [],
 				unknown: [],
 				checksumMismatches: [],
@@ -108,11 +112,16 @@ describe("PostgreSQL structure migrations", () => {
 			);
 			expect((await getDatabaseMigrationState(clients.pool)).pending).toEqual([
 				"0001_api_abuse_and_email_policy.sql",
+				"0002_automation.sql",
 			]);
 			await applyDatabaseMigrations(clients.pool);
 			await applyDatabaseMigrations(clients.pool);
 			expect(await getDatabaseMigrationState(clients.pool)).toEqual({
-				applied: ["0000_initial.sql", "0001_api_abuse_and_email_policy.sql"],
+				applied: [
+					"0000_initial.sql",
+					"0001_api_abuse_and_email_policy.sql",
+					"0002_automation.sql",
+				],
 				pending: [],
 				unknown: [],
 				checksumMismatches: [],

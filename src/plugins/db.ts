@@ -8,6 +8,7 @@ import { IpRegionAutoUpdateScheduler } from "../modules/comments/metadata/ip-reg
 import { CommentIpMaintenanceService } from "../modules/comments/metadata/comment-ip-maintenance-service";
 import { EmailReputationRepository } from "../modules/notifications/email-reputation-repository";
 import { NotificationChannelConfigsRepository } from "../modules/notifications/channel-configs-repository";
+import { NotificationDeliveryPolicy } from "../modules/notifications/notification-delivery-policy";
 import { NotificationTemplateContextBuilder } from "../modules/notifications/notification-template-context";
 import { RuntimeNotificationChannelAdapterFactory } from "../modules/notifications/notification-channel-adapter-factory";
 import { NotificationRuntime } from "../modules/notifications/notification-runtime";
@@ -172,6 +173,7 @@ const dbPlugin: FastifyPluginAsync = async (fastify) => {
 	const emailReputation = new EmailReputationRepository(db);
 	const notificationRuntime = new NotificationRuntime({
 		worker: new NotificationWorker({
+			deliveryPolicy: new NotificationDeliveryPolicy(db, systemSettingsService),
 			planCommentNotification: (input) =>
 				processCommentNotificationIntent(db, input),
 			templates: new NotificationTemplateResolver(
