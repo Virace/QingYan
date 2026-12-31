@@ -37,7 +37,7 @@ dev mode 的核心原则只有两条：
 启动 `QingYan` 时开启 dev mode：
 
 ```bash
-pnpm dev
+aube run dev
 ```
 
 可选环境变量：
@@ -50,7 +50,7 @@ QINGYAN_DEV_ADMIN_TOKEN=dev-token
 QINGYAN_DEV_ALLOWED_ORIGIN=http://localhost:4321
 ```
 
-`pnpm dev` 默认自动启用 dev mode，并提供固定开发管理员账号：
+`aube run dev` 默认自动启用 dev mode，并提供固定开发管理员账号：
 
 ```text
 username: admin
@@ -61,13 +61,13 @@ captcha: 2468
 如果只启动后端，可使用：
 
 ```bash
-QINGYAN_DEV_MODE=true pnpm dev:api
+QINGYAN_DEV_MODE=true aube run dev:api
 ```
 
 只需要运行内置 mock、发布前验证部署链路或给下游前端做无数据库联调时，可使用：
 
 ```bash
-QINGYAN_DATABASE_MODE=none QINGYAN_DEV_ADMIN_TOKEN=dev-token pnpm dev
+QINGYAN_DATABASE_MODE=none QINGYAN_DEV_ADMIN_TOKEN=dev-token aube run dev
 ```
 
 无数据库模式会自动启用 dev mode，不连接 PostgreSQL，也不要求先执行迁移。它仍然提供 `${server.publicPath}/api/dev/*` 控制面、`${server.publicPath}/api/*` 前台业务接口，以及用于自动化联调的最小后台会话接口。mock 状态只保存在运行时内存中，进程重启后会重置。

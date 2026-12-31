@@ -107,7 +107,7 @@ export function createUpgradeApp(
 ): FastifyInstance {
 	const app = Fastify({
 		logger: true,
-		disableRequestLogging: true,
+		logController: new Fastify.LogController({ disableRequestLogging: true }),
 	});
 	const token = input.token ?? `qy_upgrade_${randomUUID()}`;
 	const service = new UpgradeService(input);

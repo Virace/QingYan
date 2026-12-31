@@ -7,7 +7,7 @@
 - QingYan 是有状态后端，部署时必须保护 `config/`、`data/` 和 `logs/`。
 - `config/qingyan.yml`、`qingyan.installed.lock`、数据库备份、资源和日志不应打进镜像，也不应提交到仓库。
 - 首次部署使用 `scripts/install.sh`，现有实例更新使用运行目录的 `update.sh` 或旧源码部署的 `scripts/update.sh`。安装器只准备程序和部署文件，不负责备份、恢复或数据搬运。
-- Docker 使用 Node 24 trixie，并在运行镜像携带 PostgreSQL 18.7 客户端。数据库服务与应用分开管理。
+- Docker 使用 Node 26 trixie，并在运行镜像携带 PostgreSQL 18.7 客户端。数据库服务与应用分开管理。
 - 程序更新前必须先备份当前实例；`qyctl upgrade` 只做数据升级，不负责下载或替换程序文件。
 - Web 安装流程不会调用 `qyctl`、`systemctl` 或任意外部 shell 命令重启服务；安装完成后的切换行为由 `QINGYAN_INSTALL_TRANSITION_MODE` 决定。
 
@@ -83,7 +83,7 @@ https://www.x-item.com
 postgres:18.7@sha256:9f4fd4aa918f52ae3d6f3b687f1de90d8f867cd4d520021545a9a50c120eae3b
 ```
 
-Node 24 trixie 运行镜像携带同一 PostgreSQL 18.7 的 `pg_dump` / `pg_restore` / `psql` 客户端。生产可复用共享 PG 服务，每个应用独立数据库和角色，运行账号不是 superuser。由数据库运维创建账号后，按数据库名和角色名替换以下示例；账号密码通过受保护入口设置：
+Node 26 trixie 运行镜像携带同一 PostgreSQL 18.7 的 `pg_dump` / `pg_restore` / `psql` 客户端。生产可复用共享 PG 服务，每个应用独立数据库和角色，运行账号不是 superuser。由数据库运维创建账号后，按数据库名和角色名替换以下示例；账号密码通过受保护入口设置：
 
 ```sql
 CREATE DATABASE qingyan OWNER qingyan ENCODING 'UTF8'
@@ -142,7 +142,9 @@ bash scripts/install.sh --dir /opt/apps \
 
 普通开发配置使用 `QINGYAN_DATABASE_URL`，测试必须另设 `QINGYAN_TEST_DATABASE_URL`，指向专用本地 PG 实例。测试 fixture 创建并销毁自己生成的 `qingyan_test_<随机值>` 库，因此该测试账号需要 CREATEDB；不要授予生产应用账号，也不要把测试变量指向生产或用户共享实例。
 
-以下示例创建独立本地测试服务，密码仅为本地示例：
+Windows 开发可直连 WSL Ubuntu 上的 PostgreSQL 18。数据库文件放在 Linux 文件系统，服务只监听回环。开发账号使用预建库，另设可建库的本地测试账号连接 `postgres`。运行测试期间保持 WSL 会话，避免空闲关闭。运行 Node 的环境需能在 PATH 找到同版本的 `pg_dump`、`pg_restore` 和 `psql`。首次测试前先用 `aube run build:admin` 构建后台，用 `aube exec --no-install playwright install chromium --only-shell` 安装浏览器。
+
+也可以使用下面的本地测试容器。示例密码仅用于本地测试。
 
 ```bash
 docker run -d --name qingyan-test-pg -p 127.0.0.1:55432:5432 \
@@ -155,9 +157,9 @@ PowerShell 设置测试连接并运行现有门禁：
 
 ```powershell
 $env:QINGYAN_TEST_DATABASE_URL = 'postgresql://qingyan_test:local-test-only@127.0.0.1:55432/postgres'
-pnpm test
-pnpm test:system
-pnpm check
+aube run test
+aube run test:system
+aube run check
 ```
 
 Linux/Bash 用 `export QINGYAN_TEST_DATABASE_URL='postgresql://qingyan_test:local-test-only@127.0.0.1:55432/postgres'`。纯函数测试可按原入口单独执行；数据库测试缺该变量会明确失败，不降级到 SQLite。API 冒烟与 Playwright 也使用真实隔离 PG；fixture 清理只删除自建随机数据库，本地工作文件按临时文件约定保留。真实 SQLite 只用于离线转换兼容验证，按转换文档提供只读样本。
@@ -315,7 +317,7 @@ docker compose ps
 docker compose logs --tail=200 qingyan
 ```
 
-容器应处于 running / healthy，日志不应持续出现 `service.crashed`。
+安装或升级完成后，容器应处于 running / healthy，日志不应持续出现 `service.crashed`。首次安装期间，安装器单独检查安装页是否可以打开。此时容器健康检查尚未通过属于预期行为。
 
 ### 2. 基础 HTTP
 
@@ -324,7 +326,7 @@ curl -i https://qingyan.example.com/qingyan/healthz
 curl -i https://qingyan.example.com/qingyan/openapi.json
 ```
 
-`/qingyan/healthz` 应返回 `200`，内容包含 `status: ok`。
+使用已配置的 `server.publicPath` 替换示例中的 `/qingyan`。评论服务就绪时，`healthz` 返回 HTTP 200、`status: ok` 和 `mode: normal`，其中包含一次 PostgreSQL 探测。安装、升级及恢复入口也可能返回 HTTP 200，需先完成对应操作。数据库断开时，正常服务返回 HTTP 503。
 
 ### 3. Admin Console
 
@@ -412,7 +414,7 @@ docker compose run --rm --no-deps qingyan qyctl restore /app/data/backups/full-b
 
 新脚本布局从运行目录执行 `bash update.sh`；旧源码部署继续执行 `bash scripts/update.sh`。固定目标使用 `--version v0.3.0`（旧布局允许位置参数 tag）；`--yes` 接受脚本已有确认。此入口用于已经运行 PostgreSQL 的实例；`v0.2.5` SQLite 实例先完成离线转换和切换，不能直接执行这条更新流程。
 
-更新器准备源码、构建目标镜像、展示脱敏 UpgradePlan 后，停止应用容器，再通过 `compose run --rm --no-deps` 执行备份与升级；成功后启动应用并验证版本及 `normal_current` 就绪状态。minimal install/upgrade 健康状态只表示对应模式可操作，不代表正常业务已经恢复。升级失败保持停写并保留备份与 partial marker，不擅自覆盖配置或库。
+运行目录中的 `update.sh` 按稳定版本标签获取源码。第一次确认后，脚本停止应用写入、执行整站备份，再构建并启动目标镜像。停机窗口要覆盖镜像构建时间。新容器展示脱敏的 UpgradePlan，第二次确认后停写执行升级，重启并核对版本及服务就绪状态。数据库写入阶段失败时保持停写，保留备份与 partial marker。
 
 - 首次从 SQLite 到 PostgreSQL：普通 `qyctl upgrade --yes` 明确交接给独立离线转换，不会执行旧 SQLite SQL，也不会自动搬数据，使用 [离线转换方案](postgresql-conversion.md)。
 - 后续 PostgreSQL 升级：先 `qyctl upgrade --dry-run` 审查计划，再按停写入口执行 `qyctl upgrade --yes --service-stopped --backup-dir <目录>`；CLI/Web 共用执行服务与备份约定。

@@ -5,7 +5,7 @@
 </p>
 
 ![Node 24](https://img.shields.io/badge/node-%3E%3D24-43853d?logo=node.js&logoColor=white)
-![TypeScript 6](https://img.shields.io/badge/typescript-6-3178c6?logo=typescript&logoColor=white)
+![TypeScript 7](https://img.shields.io/badge/typescript-7-3178c6?logo=typescript&logoColor=white)
 ![Fastify 5](https://img.shields.io/badge/fastify-5-000000?logo=fastify&logoColor=white)
 ![PostgreSQL 18](https://img.shields.io/badge/postgresql-18-4169e1?logo=postgresql&logoColor=white)
 ![OpenAPI](https://img.shields.io/badge/openapi-3.1-6ba539?logo=openapiinitiative&logoColor=white)
@@ -74,8 +74,11 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Virace/QingYan/develop/scrip
 
 ### 1. 安装依赖
 
+用 mise 选择 Node.js 和 Aube。开发环境已验证 Node 26 和 Aube 2.13、2.14。安装原生 IP 库需要 Python 和 C++ 编译工具，Windows 使用 Visual Studio Build Tools，Linux 使用 make 与 g++。工作区使用项目内的依赖目录，保证 Fastify 插件能找到宿主类型。随锁文件提交的 `ts-ip2region2` 补丁通过 Aube 提供的 JavaScript 入口运行 node-gyp，避免 Windows 批处理脚本的路径解析错误。
+
 ```bash
-pnpm install
+mise shell node@26 aube@latest
+aube install --frozen-lockfile
 ```
 
 ### 2. 首次安装
@@ -85,7 +88,7 @@ pnpm install
 首次部署推荐让 QingYan 进入 install mode，而不是手写完整业务配置。
 
 ```bash
-pnpm dev:api
+aube run dev:api
 ```
 
 当 `config/qingyan.yml` 不存在时，后端会启动 minimal install app，并在终端输出一次性安装地址：
@@ -101,7 +104,7 @@ install.url=http://127.0.0.1:4401/qingyan/admin/install
 需要指定配置路径或安装 token 时可使用：
 
 ```bash
-QINGYAN_CONFIG_PATH=./config/qingyan.yml QINGYAN_INSTALL_TOKEN=change-me pnpm dev:api
+QINGYAN_CONFIG_PATH=./config/qingyan.yml QINGYAN_INSTALL_TOKEN=change-me aube run dev:api
 ```
 
 安装完成切换方式可用 `QINGYAN_INSTALL_TRANSITION_MODE=reload_in_process|exit_for_supervisor|manual` 调整。Web 安装接口不会调用 `qyctl`、`systemctl` 或任意外部 shell 命令。
@@ -111,21 +114,21 @@ startup 环境变量会覆盖安装表单中对应字段，并在安装计划中
 ### 3. 校验配置
 
 ```bash
-pnpm config:check
-pnpm config:check:local
+aube run config:check
+aube run config:check:local
 ```
 
 ### 4. 生成 / 同步数据库基线
 
 ```bash
-pnpm db:generate
-pnpm db:migrate
+aube run db:generate
+aube run db:migrate
 ```
 
 ### 5. 启动开发服务
 
 ```bash
-pnpm dev
+aube run dev
 ```
 
 默认监听地址：
@@ -136,9 +139,9 @@ pnpm dev
 - OpenAPI YAML: `http://localhost:4401/qingyan/openapi.yaml`
 - API Docs: `http://localhost:4401/qingyan/docs`
 
-`pnpm dev` 会同时启动后端 API 和 Admin Vite 开发服务。Admin 开发服务会按已安装的后台入口生成主入口，并把 `/qingyan/api/*` 代理到后端。dev mode 下 `/qingyan/admin/` 始终作为额外开发入口可用；如果安装时生成或设置了其他后台路径，`/qingyan/admin/` 和该路径会同时可用，`/qingyan/admin/` 不会在非 dev 启动中开放为别名。只需要单独启动后端时使用 `pnpm dev:api`；只调试 Admin 前端时可使用 `pnpm dev:admin`。
+`aube run dev` 会同时启动后端 API 和 Admin Vite 开发服务。Admin 开发服务会按已安装的后台入口生成主入口，并把 `/qingyan/api/*` 代理到后端。dev mode 下 `/qingyan/admin/` 始终作为额外开发入口可用；如果安装时生成或设置了其他后台路径，`/qingyan/admin/` 和该路径会同时可用，`/qingyan/admin/` 不会在非 dev 启动中开放为别名。只需要单独启动后端时使用 `aube run dev:api`；只调试 Admin 前端时可使用 `aube run dev:admin`。
 
-`pnpm dev` 默认启用快速开发模式，Admin 登录固定为：
+`aube run dev` 默认启用快速开发模式，Admin 登录固定为：
 
 ```text
 username: admin
@@ -149,7 +152,7 @@ captcha: 2468
 需要临时覆盖时可设置：
 
 ```bash
-QINGYAN_DEV_ADMIN_USERNAME=admin QINGYAN_DEV_ADMIN_PASSWORD=secret QINGYAN_DEV_CAPTCHA_ANSWER=1357 pnpm dev
+QINGYAN_DEV_ADMIN_USERNAME=admin QINGYAN_DEV_ADMIN_PASSWORD=secret QINGYAN_DEV_CAPTCHA_ANSWER=1357 aube run dev
 ```
 
 后端启动完成后会在 shell 中输出：
@@ -185,7 +188,7 @@ qyctl admin entrance
 qyctl admin entrance /hidden-admin
 ```
 
-运行时已撤下后台 QingYan/WordPress 导入导出、站点导入导出 CLI 和全部定时备份。旧 SQLite 转换使用独立的 `pnpm db:convert`，详见 [离线转换与切换](docs/postgresql-conversion.md)。
+运行时已撤下后台 QingYan/WordPress 导入导出、站点导入导出 CLI 和全部定时备份。旧 SQLite 转换使用独立的 `aube run db:convert`，详见 [离线转换与切换](docs/postgresql-conversion.md)。
 
 整实例备份使用 PostgreSQL 自定义格式 dump，连同配置、安装锁、必要资源和 manifest 保存。先停写并等待在途任务结束，再执行：
 
@@ -218,7 +221,7 @@ bash <(curl -fsSL https://raw.githubusercontent.com/Virace/QingYan/v0.2.5/script
 
 脚本默认选择最高的稳定 release tag，依次执行预检、整站备份、镜像构建、UpgradePlan 确认、数据升级和健康验收；可显式传入目标 tag，并用 `--yes` 接受两次确认。生产侧修改过的 `compose.yml` 和未跟踪运维文件会被安全暂存并在新 tag 上恢复，其他已跟踪源码改动仍会阻止更新。
 
-在 `pnpm dev` 下，这里会输出当前开发账号和密码，方便直接登录。即使安装时随机生成过管理员用户名和密码，dev mode 也会临时注入开发账号；非 dev 启动时，管理员入口、用户名和密码 hash 来自数据库 bootstrap 状态，安装完成页会显示一次性初始密码。
+在 `aube run dev` 下，这里会输出当前开发账号和密码，方便直接登录。即使安装时随机生成过管理员用户名和密码，dev mode 也会临时注入开发账号；非 dev 启动时，管理员入口、用户名和密码 hash 来自数据库 bootstrap 状态，安装完成页会显示一次性初始密码。
 
 ## 配置文档
 
@@ -246,7 +249,7 @@ upgrade.token=qy_upgrade_<一次性随机值>
 CLI 仍是底层运维入口，适合服务器、Docker、CI 或 Web 无法启动的场景：
 
 ```bash
-pnpm qingyan:upgrade -- --dry-run --config config/qingyan.yml
+aube run qingyan:upgrade --dry-run --config config/qingyan.yml
 qyctl upgrade --yes --service-stopped --config config/qingyan.yml --backup-dir ./backup/upgrade
 ```
 
@@ -288,6 +291,8 @@ docker build -t qingyan:local .
 
 ### Compose 启动
 
+直接使用仓库的 Compose 首次安装时，设置容器内的 `QINGYAN_SERVER_HOST=0.0.0.0`，将宿主机发布端口限制在回环或受控网络。已有实例可沿用自己的配置。
+
 ```bash
 docker compose up --build
 ```
@@ -298,7 +303,7 @@ docker compose up --build
 - 挂载 `./config:/app/config`
 - 挂载 `./data:/app/data`
 - 设置 `QINGYAN_INSTALL_TRANSITION_MODE=exit_for_supervisor`，安装完成后交给 Compose restart policy 拉起正常服务
-- 使用 `/qingyan/healthz` 做健康检查
+- 按实际挂载路径访问 `healthz`，确认 `mode: normal`、`status: ok` 和 PostgreSQL 可用后才标记为就绪
 
 ## 数据库与 `drizzle/`
 
@@ -309,39 +314,39 @@ docker compose up --build
 常用命令：
 
 ```bash
-pnpm db:generate
-pnpm db:migrate
-pnpm db:studio
+aube run db:generate
+aube run db:migrate
+aube run db:studio
 ```
 
 ## 开发命令
 
 ```bash
-pnpm typecheck
-pnpm test
-pnpm test:smoke
-pnpm test:system
-pnpm build
-pnpm check
-pnpm check:system
-pnpm dev:api
-pnpm dev:admin
+aube run typecheck
+aube run test
+aube run test:smoke
+aube run test:system
+aube run build
+aube run check
+aube run check:system
+aube run dev:api
+aube run dev:admin
 ```
 
-`pnpm check` 会串行执行格式检查、lint、typecheck、测试、构建和示例配置校验。
-`pnpm test:system` 会运行 API/PostgreSQL 冒烟链路与 Admin Chromium E2E；
-`pnpm check:system` 在完整静态与构建门禁后继续运行该系统测试。
-真实邮件发送使用显式的 `pnpm test:smoke:commenter-email`，不会进入默认门禁。
+`aube run check` 会串行执行格式检查、lint、typecheck、测试、构建和示例配置校验。
+`aube run test:system` 会运行 API/PostgreSQL 冒烟链路与 Admin Chromium E2E；
+`aube run check:system` 在完整静态与构建门禁后继续运行该系统测试。
+真实邮件发送使用显式的 `aube run test:smoke:commenter-email`，不会进入默认门禁。
 
 ## 本地 Dev Mode
 
 需要快速联调验证码、评论 seed 或后台场景时，可使用：
 
 ```bash
-pnpm dev
+aube run dev
 ```
 
-`pnpm dev` 会自动启用 dev mode，并提供固定开发管理员账号：
+`aube run dev` 会自动启用 dev mode，并提供固定开发管理员账号：
 
 ```text
 username: admin
@@ -361,13 +366,13 @@ QINGYAN_DEV_ALLOWED_ORIGIN=http://localhost:4321
 只启动后端且需要 dev mode 时：
 
 ```bash
-QINGYAN_DEV_MODE=true pnpm dev:api
+QINGYAN_DEV_MODE=true aube run dev:api
 ```
 
 如果只需要运行内置 mock，不希望连接或初始化 PostgreSQL，可使用无数据库模式：
 
 ```bash
-QINGYAN_DATABASE_MODE=none QINGYAN_DEV_ADMIN_TOKEN=dev-token pnpm dev
+QINGYAN_DATABASE_MODE=none QINGYAN_DEV_ADMIN_TOKEN=dev-token aube run dev
 ```
 
 无数据库模式会自动启用 dev mode，并使用进程内存状态提供完整 dev mock 控制面和前台业务 API；进程重启后 mock 状态会丢失。

@@ -4,10 +4,10 @@
 
 ## 工具与边界
 
-- 开发入口：`pnpm db:convert <操作>`。
+- 开发入口：`aube run db:convert <操作>`。
 - 构建入口：`node dist/modules/database-conversion/main.js <操作>`，运行镜像也含此入口。
 - 操作：`analyze`、`convert`、`verify`、`apply-config`；`--help` 展示当前准确参数。
-- URL 只从 `QINGYAN_DATABASE_URL` 读取，也可 `--database-url-env <变量名>` 指定受保护环境变量；不在命令行传连接 URL。Node 24、PostgreSQL 18 与客户端版本按部署文档准备。
+- URL 只从 `QINGYAN_DATABASE_URL` 读取，也可 `--database-url-env <变量名>` 指定受保护环境变量；不在命令行传连接 URL。Node 26、PostgreSQL 18 与客户端版本按部署文档准备。
 - `convert` 以空目标库为边界。失败目标保留未完成账本并阻止 normal 启动；重试使用新的空目标，不向失败目标反复合并。
 - `convert` 只生成 `target-config.yml`，不覆盖真实旧配置。配置切换是单独操作，执行前再次核对目标库和输出报告。
 - 已有 PostgreSQL 只需提供实际库名、账号、密码与可达地址；不重新安装数据库容器。目标库保持为空，转换器自行应用本版本 schema；不要先执行 `db:migrate`、安装向导或导入旧 export。

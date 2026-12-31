@@ -23,7 +23,7 @@ export default defineConfig({
 	],
 	webServer: [
 		{
-			command: `pnpm exec tsx tests/support/e2e-server.ts`,
+			command: "aube exec --no-install tsx tests/support/e2e-server.ts",
 			url: `http://127.0.0.1:${apiPort}${publicPath}/api/admin/session/captcha`,
 			reuseExistingServer: !process.env.CI,
 			timeout: 30_000,
@@ -37,7 +37,7 @@ export default defineConfig({
 			},
 		},
 		{
-			command: `pnpm exec vite --config apps/admin/vite.config.ts --host 127.0.0.1 --port ${adminPort}`,
+			command: `aube exec --no-install vite --config apps/admin/vite.config.ts --host 127.0.0.1 --port ${adminPort}`,
 			url: `http://127.0.0.1:${adminPort}${publicPath}/admin/`,
 			reuseExistingServer: !process.env.CI,
 			timeout: 30_000,

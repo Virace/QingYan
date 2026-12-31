@@ -1,38 +1,36 @@
 FROM postgres:18.7@sha256:9f4fd4aa918f52ae3d6f3b687f1de90d8f867cd4d520021545a9a50c120eae3b AS pgtools
 
-FROM node:24-trixie-slim AS base
-
-ENV PNPM_HOME="/pnpm"
-ENV PATH="$PNPM_HOME:$PATH"
-
-RUN corepack enable
+FROM node:26-trixie-slim AS base
 
 WORKDIR /app
 
 FROM base AS deps
 ARG QINGYAN_APT_MAIN_MIRROR=http://deb.debian.org/debian
-ARG QINGYAN_COREPACK_NPM_REGISTRY=https://registry.npmjs.org
+# 旧版独立更新器首次构建新镜像时仍使用原参数传入镜像源。
 ARG QINGYAN_PNPM_REGISTRY=https://registry.npmjs.org
+ARG QINGYAN_AUBE_REGISTRY=${QINGYAN_PNPM_REGISTRY}
 
 RUN sed -i "s|^URIs: http://deb.debian.org/debian$|URIs: ${QINGYAN_APT_MAIN_MIRROR}|" /etc/apt/sources.list.d/debian.sources \
     && apt-get update \
-    && apt-get install -y --no-install-recommends python3 make g++ \
+    && apt-get install -y --no-install-recommends ca-certificates python3 make g++ \
     && rm -rf /var/lib/apt/lists/*
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN COREPACK_NPM_REGISTRY="$QINGYAN_COREPACK_NPM_REGISTRY" \
-	COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
-	npm_config_registry="$QINGYAN_PNPM_REGISTRY" \
-	pnpm install --frozen-lockfile --registry="$QINGYAN_PNPM_REGISTRY"
+RUN npm install -g --allow-scripts=@endevco/aube --no-audit --no-fund \
+    --registry="$QINGYAN_AUBE_REGISTRY" @endevco/aube@2.13.0
+COPY package.json aube-lock.yaml aube-workspace.yaml ./
+COPY patches ./patches
 
 FROM deps AS build
 
-COPY . .
-RUN pnpm build
+RUN aube install --frozen-lockfile --disable-global-virtual-store --registry="$QINGYAN_AUBE_REGISTRY"
+COPY tsconfig.json tsconfig.build.json ./
+COPY src ./src
+COPY apps/admin ./apps/admin
+RUN aube run build
 
 FROM deps AS prod-deps
 
-RUN pnpm prune --prod
+RUN aube install --prod --frozen-lockfile --disable-global-virtual-store --registry="$QINGYAN_AUBE_REGISTRY"
 
 FROM base AS runtime
 ARG QINGYAN_APT_MAIN_MIRROR=http://deb.debian.org/debian
@@ -49,13 +47,14 @@ COPY --from=pgtools /usr/lib/x86_64-linux-gnu/libpq.so.5* /usr/lib/x86_64-linux-
 ENV NODE_ENV=production
 ENV TZ=Asia/Shanghai
 
-COPY package.json pnpm-lock.yaml ./
+COPY package.json aube-lock.yaml ./
 COPY --from=prod-deps /app/node_modules ./node_modules
 
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/drizzle ./drizzle
-COPY --from=build /app/docs/openapi.yaml ./docs/openapi.yaml
-COPY --from=build /app/config/qingyan.example.yml ./config/qingyan.example.yml
+COPY drizzle ./drizzle
+COPY docs/openapi.yaml ./docs/openapi.yaml
+COPY config/qingyan.example.yml ./config/qingyan.example.yml
+COPY scripts/container-health.cjs ./scripts/
 
 RUN printf '#!/bin/sh\nexec node /app/dist/cli/main.js "$@"\n' > /usr/local/bin/qyctl \
 	&& chmod +x /usr/local/bin/qyctl \
@@ -64,5 +63,7 @@ RUN printf '#!/bin/sh\nexec node /app/dist/cli/main.js "$@"\n' > /usr/local/bin/
 RUN mkdir -p /app/data /app/config /app/docs /app/logs
 
 EXPOSE 4401
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 CMD ["node", "/app/scripts/container-health.cjs"]
 
 CMD ["node", "dist/server.js"]

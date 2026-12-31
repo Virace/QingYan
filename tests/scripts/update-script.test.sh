@@ -270,7 +270,7 @@ if ! run_update_args --network-profile cn > "$OUTPUT_LOG" 2>&1; then
 	exit 1
 fi
 grep -F "网络配置档：cn" "$OUTPUT_LOG" > /dev/null
-grep -F "docker compose --progress plain build --pull --build-arg QINGYAN_APT_MAIN_MIRROR=http://mirrors.tuna.tsinghua.edu.cn/debian --build-arg QINGYAN_COREPACK_NPM_REGISTRY=https://registry.npmmirror.com --build-arg QINGYAN_PNPM_REGISTRY=https://registry.npmmirror.com qingyan" "$CALL_LOG" > /dev/null
+grep -F "docker compose --progress plain build --pull --build-arg QINGYAN_APT_MAIN_MIRROR=http://mirrors.tuna.tsinghua.edu.cn/debian --build-arg QINGYAN_AUBE_REGISTRY=https://registry.npmmirror.com qingyan" "$CALL_LOG" > /dev/null
 
 reset_case
 if ! run_update_args --network-profile official > "$OUTPUT_LOG" 2>&1; then
@@ -278,7 +278,7 @@ if ! run_update_args --network-profile official > "$OUTPUT_LOG" 2>&1; then
 	exit 1
 fi
 grep -F "网络配置档：official" "$OUTPUT_LOG" > /dev/null
-grep -F "docker compose --progress plain build --pull --build-arg QINGYAN_APT_MAIN_MIRROR=http://deb.debian.org/debian --build-arg QINGYAN_COREPACK_NPM_REGISTRY=https://registry.npmjs.org --build-arg QINGYAN_PNPM_REGISTRY=https://registry.npmjs.org qingyan" "$CALL_LOG" > /dev/null
+grep -F "docker compose --progress plain build --pull --build-arg QINGYAN_APT_MAIN_MIRROR=http://deb.debian.org/debian --build-arg QINGYAN_AUBE_REGISTRY=https://registry.npmjs.org qingyan" "$CALL_LOG" > /dev/null
 
 reset_case
 if ! run_update FAKE_CN_NETWORK_FAIL=1 > "$OUTPUT_LOG" 2>&1; then
@@ -330,7 +330,7 @@ if ! run_update > "$OUTPUT_LOG" 2>&1; then
 	exit 1
 fi
 grep -F "网络配置档：auto -> cn" "$OUTPUT_LOG" > /dev/null
-grep -F "docker compose --progress plain build --pull --build-arg QINGYAN_APT_MAIN_MIRROR=http://mirrors.tuna.tsinghua.edu.cn/debian --build-arg QINGYAN_COREPACK_NPM_REGISTRY=https://registry.npmmirror.com --build-arg QINGYAN_PNPM_REGISTRY=https://registry.npmmirror.com qingyan" "$CALL_LOG" > /dev/null
+grep -F "docker compose --progress plain build --pull --build-arg QINGYAN_APT_MAIN_MIRROR=http://mirrors.tuna.tsinghua.edu.cn/debian --build-arg QINGYAN_AUBE_REGISTRY=https://registry.npmmirror.com qingyan" "$CALL_LOG" > /dev/null
 assert_before "docker compose stop qingyan" "docker compose run --rm --no-deps qingyan qyctl backup"
 assert_before "docker compose run --rm --no-deps qingyan qyctl backup" "git switch --detach v0.2.3"
 assert_before "git switch --detach v0.2.3" "docker compose --progress plain build --pull"

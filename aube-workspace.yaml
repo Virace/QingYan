@@ -1,0 +1,11 @@
+enableGlobalVirtualStore: false
+allowBuilds:
+  esbuild: true
+  msgpackr-extract: false
+  ts-ip2region2: true
+overrides:
+  fast-uri: 3.1.9
+  semver: 7.8.6
+  '@esbuild-kit/core-utils>esbuild': 0.25.12
+patchedDependencies:
+  ts-ip2region2@1.22.0: patches/ts-ip2region2.patch

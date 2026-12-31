@@ -944,7 +944,7 @@ export function buildInstallApp(input: {
 	const adminPath = joinPublicPath(publicPath, "/admin");
 	const app = Fastify({
 		logger: true,
-		disableRequestLogging: true,
+		logController: new Fastify.LogController({ disableRequestLogging: true }),
 	});
 
 	app.setErrorHandler((error, request, reply) => {

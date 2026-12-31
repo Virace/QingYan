@@ -32,6 +32,7 @@ mkdir -p "$SEED/services/onepanel-gateway" "$SEED/scripts"
 printf 'FROM scratch\n' > "$SEED/services/onepanel-gateway/Dockerfile"
 cp "$PROJECT_ROOT/scripts/install.sh" "$SEED/scripts/install.sh"
 cp "$PROJECT_ROOT/scripts/deployment-layout.mjs" "$SEED/scripts/deployment-layout.mjs"
+cp "$PROJECT_ROOT/scripts/container-health.cjs" "$SEED/scripts/container-health.cjs"
 cp "$PROJECT_ROOT/.gitignore" "$SEED/.gitignore"
 printf 'services:\n  qingyan:\n    image: ${QINGYAN_IMAGE:-qingyan:local}\n    build: .\n    ports: ["4401:4401"]\n    volumes: ["./config:/app/config", "./data:/app/data"]\n' > "$SEED/compose.yml"
 git -C "$SEED" add package.json services scripts compose.yml .gitignore
@@ -58,11 +59,12 @@ case "$*" in
 	"run -d --name qingyan-postgresql "*) touch "$FAKE_BIN/database-created"; exit 0 ;;
 	"exec qingyan-postgresql pg_isready "*) exit 0 ;;
 	"exec -i qingyan-postgresql psql "*) cat > "$FAKE_BIN/database-init.sql"; exit 0 ;;
-	"inspect "*) if [[ "$*" == *State.Running* ]]; then printf 'true\n'; else printf 'healthy\n'; fi; exit 0 ;;
+	"inspect "*) if [[ "$*" == *State.Running* ]]; then printf 'true\n'; elif [[ "$*" == *State.Health* ]]; then printf 'healthy\n'; else printf 'running\n'; fi; exit 0 ;;
 	"build "*|"compose --progress plain build "*) [[ "${FAKE_BUILD_FAIL:-0}" != 1 ]] || exit 42; if [[ "${FAKE_GATEWAY_BUILD_FAIL:-0}" == 1 && "$*" == *'--tag qingyan-onepanel-gateway:'* ]]; then exit 44; fi; exit 0 ;;
 	"compose config --format json") node -e 'const fs=require("fs");const yaml=require("yaml");console.log(JSON.stringify(yaml.parse(fs.readFileSync("compose.yml","utf8"))))'; exit 0 ;;
 	"compose exec -T qingyan qyctl upgrade --dry-run") if [[ -f .env ]]; then grep '^QINGYAN_WAF_SYNC_PAUSED=' .env >> "$FAKE_BIN/pause-observations" || true; fi; [[ "${FAKE_PLAN_FAIL:-0}" != 1 ]] || exit 45; exit 0 ;;
 	"compose exec -T qingyan qyctl --version") printf 'QingYan 1.1.0\n'; exit 0 ;;
+	"compose exec -T qingyan node /app/scripts/container-health.cjs "*) [[ "${FAKE_FAIL_PROBE:-}" != "${*: -1}" ]]; exit ;;
 	"compose exec -T qingyan qyctl "*|"compose run --rm --no-deps qingyan qyctl "*|"compose exec -T qingyan node "*|"compose logs "*) exit 0 ;;
 esac
 if [[ "$*" == run\ --rm* && "$*" == *'/deployment-layout.mjs' ]]; then
@@ -152,9 +154,15 @@ grep -F '1) postgresql' "$TEST_ROOT/interactive.log" >/dev/null
 : > "$CALL_LOG"
 run_install --dir "$TEST_ROOT/normal" --network-profile auto > "$TEST_ROOT/normal.log" 2>&1
 grep -F -- '--tag qingyan:v1.1.0' "$CALL_LOG" >/dev/null
-grep -F -- 'QINGYAN_PNPM_REGISTRY=https://registry.npmmirror.com' "$CALL_LOG" >/dev/null
+grep -F -- 'QINGYAN_AUBE_REGISTRY=https://registry.npmmirror.com' "$CALL_LOG" >/dev/null
 grep -F "$TEST_ROOT/normal/qingyan | docker compose up -d qingyan" "$CALL_LOG" >/dev/null
+grep -F 'compose exec -T qingyan node /app/scripts/container-health.cjs install' "$CALL_LOG" >/dev/null
 if grep -E 'qyctl (backup|restore)' "$CALL_LOG" >/dev/null; then exit 1; fi
+
+: > "$CALL_LOG"
+if FAKE_FAIL_PROBE=install QINGYAN_UPDATE_HEALTH_TIMEOUT=1 run_install --dir "$TEST_ROOT/no-install-page" > "$TEST_ROOT/no-install-page.log" 2>&1; then exit 1; fi
+grep -F '等待容器 install 状态超时' "$TEST_ROOT/no-install-page.log" >/dev/null
+if grep -F '容器已启动' "$TEST_ROOT/no-install-page.log" >/dev/null; then exit 1; fi
 
 : > "$CALL_LOG"
 env PATH="$FAKE_BIN:$PATH" FAKE_BIN="$FAKE_BIN" CALL_LOG="$CALL_LOG" QINGYAN_DATABASE_URL=postgresql://app:local-test-only@database:5432/qingyan bash "$CUSTOM_PARENT/qingyan/update.sh" --start --non-interactive > "$TEST_ROOT/start.log" 2>&1
@@ -171,6 +179,12 @@ grep -Fx 'QINGYAN_IMAGE=qingyan:v1.1.0' "$CUSTOM_PARENT/qingyan/.env" >/dev/null
 grep -F '# local runtime change' "$CUSTOM_PARENT/qingyan/compose.yml" >/dev/null
 grep -F 'qyctl backup' "$CALL_LOG" >/dev/null
 grep -F 'qyctl upgrade --dry-run' "$CALL_LOG" >/dev/null
+grep -F 'compose exec -T qingyan node /app/scripts/container-health.cjs normal' "$CALL_LOG" >/dev/null
+
+: > "$CALL_LOG"
+if env PATH="$FAKE_BIN:$PATH" FAKE_BIN="$FAKE_BIN" CALL_LOG="$CALL_LOG" FAKE_FAIL_PROBE=normal QINGYAN_UPDATE_HEALTH_TIMEOUT=1 bash "$CUSTOM_PARENT/qingyan/update.sh" --yes --version v1.1.0 > "$TEST_ROOT/not-ready.log" 2>&1; then exit 1; fi
+grep -F '等待容器 normal 状态超时' "$TEST_ROOT/not-ready.log" >/dev/null
+if grep -F '更新完成' "$TEST_ROOT/not-ready.log" >/dev/null; then exit 1; fi
 
 FAIL_PARENT="$TEST_ROOT/fail"
 run_install --dir "$FAIL_PARENT" --version v1.0.0 --prepare-only > "$TEST_ROOT/fail-prepare.log" 2>&1
@@ -310,6 +324,7 @@ env PATH="$FAKE_BIN:$PATH" FAKE_BIN="$FAKE_BIN" CALL_LOG="$CALL_LOG" QINGYAN_ROO
 grep -F '54401:4401' "$LEGACY/compose.yml" >/dev/null
 grep -F 'PRIVATE_OVERRIDE=must-not-enter-stash' "$LEGACY/.env" >/dev/null
 grep -F 'QINGYAN_IMAGE=qingyan:v1.1.0' "$LEGACY/.env" >/dev/null
+grep -F 'compose exec -T qingyan node /app/scripts/container-health.cjs normal' "$CALL_LOG" >/dev/null
 grep -F "QINGYAN_GATEWAY_IMAGE='qingyan-onepanel-gateway:v1.1.0'" "$LEGACY/.env" >/dev/null
 grep -F 'compose up -d qingyan onepanel-gateway' "$CALL_LOG" >/dev/null
 git -C "$LEGACY" fsck --unreachable --no-reflogs > "$TEST_ROOT/legacy-unreachable.log" 2>/dev/null

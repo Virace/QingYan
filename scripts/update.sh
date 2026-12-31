@@ -27,8 +27,7 @@ AUTO_YES=false
 TARGET_TAG=""
 NETWORK_PROFILE="auto"
 APT_MAIN_MIRROR=""
-COREPACK_NPM_REGISTRY=""
-PNPM_REGISTRY=""
+AUBE_REGISTRY=""
 PHASE="初始化"
 REPOSITORY_ROOT=""
 PREVIOUS_COMMIT=""
@@ -223,6 +222,11 @@ wait_for_container_running() {
 	fail "等待容器进程启动超时（${timeout_seconds}s）。"
 }
 wait_for_health() {
+	if [[ "$DEPLOYMENT_HELPER" == true && -f "$REPOSITORY_ROOT/scripts/container-health.cjs" ]]; then
+		qy_wait normal
+		return
+	fi
+	# 兼容尚未提供容器探针的旧版 tag。
 	local timeout_seconds="${QINGYAN_UPDATE_HEALTH_TIMEOUT:-180}"
 	local deadline=$((SECONDS + timeout_seconds))
 	local container_id
@@ -233,7 +237,7 @@ wait_for_health() {
 		if [[ -n "$container_id" ]]; then
 			state="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$container_id" 2>/dev/null || true)"
 			if [[ "$state" == "healthy" || "$state" == "running" ]]; then
-                deployment_compose exec -T "$SERVICE_NAME" node -e 'fetch("http://127.0.0.1:4401/qingyan/healthz").then(async r=>{const b=await r.json();if(!r.ok||b.mode!=="normal")process.exit(1)}).catch(()=>process.exit(1))' </dev/null && return 0
+				deployment_compose exec -T "$SERVICE_NAME" node -e 'fetch("http://127.0.0.1:4401/qingyan/healthz",{redirect:"error",signal:AbortSignal.timeout(4000)}).then(async r=>{const b=await r.json();if(!r.ok||b.mode!=="normal"||b.status!=="ok")process.exit(1)}).catch(()=>process.exit(1))' </dev/null && return 0
 			fi
 			if [[ "$state" == "unhealthy" || "$state" == "exited" || "$state" == "dead" ]]; then
 				fail "容器状态为 $state。"
@@ -286,13 +290,11 @@ apply_network_profile() {
 	case "$1" in
 		official)
 			APT_MAIN_MIRROR="http://deb.debian.org/debian"
-			COREPACK_NPM_REGISTRY="https://registry.npmjs.org"
-			PNPM_REGISTRY="https://registry.npmjs.org"
+			AUBE_REGISTRY="https://registry.npmjs.org"
 			;;
 		cn)
 			APT_MAIN_MIRROR="http://mirrors.tuna.tsinghua.edu.cn/debian"
-			COREPACK_NPM_REGISTRY="https://registry.npmmirror.com"
-			PNPM_REGISTRY="https://registry.npmmirror.com"
+			AUBE_REGISTRY="https://registry.npmmirror.com"
 			;;
 	esac
 }
@@ -348,8 +350,7 @@ case "$NETWORK_PROFILE" in
 esac
 [[ "$NETWORK_PROFILE" == "auto" ]] || printf '网络配置档：%s\n' "$NETWORK_PROFILE"
 printf '  APT 主仓库：%s\n' "$APT_MAIN_MIRROR"
-printf '  Corepack/npm registry：%s\n' "$COREPACK_NPM_REGISTRY"
-printf '  pnpm registry：%s\n' "$PNPM_REGISTRY"
+printf '  Aube registry：%s\n' "$AUBE_REGISTRY"
 
 if [[ -n "$TARGET_TAG" && ! "$TARGET_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
 	fail "目标版本必须是稳定 tag，例如 v0.2.5。"
@@ -457,8 +458,7 @@ if [[ -f "$REPOSITORY_ROOT/scripts/install.sh" && -f "$REPOSITORY_ROOT/scripts/d
 elif (( ${#DEPLOYMENT_OPTIONS[@]} > 0 )) || [[ "$GATEWAY_WAS_ENABLED" == true ]]; then fail "目标版本不支持当前网关部署或所选部署选项。"; fi
 deployment_compose --progress plain build --pull \
 	--build-arg "QINGYAN_APT_MAIN_MIRROR=$APT_MAIN_MIRROR" \
-	--build-arg "QINGYAN_COREPACK_NPM_REGISTRY=$COREPACK_NPM_REGISTRY" \
-	--build-arg "QINGYAN_PNPM_REGISTRY=$PNPM_REGISTRY" \
+	--build-arg "QINGYAN_AUBE_REGISTRY=$AUBE_REGISTRY" \
 	"$SERVICE_NAME"
 if [[ "$DEPLOYMENT_HELPER" == true ]]; then
 	if [[ -f "$REPOSITORY_ROOT/services/onepanel-gateway/Dockerfile" ]]; then
