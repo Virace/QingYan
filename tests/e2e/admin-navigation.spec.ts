@@ -1,3 +1,4 @@
+import { selectAdminOption } from "../support/admin-select";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
@@ -109,23 +110,28 @@ test("site context survives internal links, reload and browser history", async (
 		.click();
 	await page.getByRole("button", { name: "新增站点", exact: true }).click();
 	const siteKey = `navigation-${Date.now()}`;
+	const siteName = `Navigation Site ${siteKey}`;
 	const dialog = page.getByRole("dialog", { name: "新增站点" });
 	await dialog.getByLabel("站点 key").fill(siteKey);
-	await dialog.getByLabel("站点名称").fill("Navigation Site");
+	await dialog.getByLabel("站点名称").fill(siteName);
 	await dialog
 		.getByLabel("前端站点 Origin")
 		.fill("https://navigation.example.com");
 	await dialog.getByRole("button", { name: "创建站点", exact: true }).click();
 	await expect(dialog).not.toBeVisible();
-	await page.getByLabel("当前站点", { exact: true }).selectOption(siteKey);
+	await selectAdminOption(
+		page.getByLabel("当前站点", { exact: true }),
+		siteName,
+	);
 	await page
 		.getByRole("navigation")
 		.getByRole("button", { name: "站点设置", exact: true })
 		.click();
 	await page.getByRole("tab", { name: "页面注册", exact: true }).click();
-	await page
-		.getByRole("combobox", { name: "模式", exact: true })
-		.selectOption("authoritative");
+	await selectAdminOption(
+		page.getByRole("combobox", { name: "模式", exact: true }),
+		"权威模式",
+	);
 	await page.getByRole("link", { name: "打开任务中心", exact: true }).click();
 	await page
 		.getByRole("alertdialog", { name: "放弃未保存的更改？" })
@@ -134,24 +140,24 @@ test("site context survives internal links, reload and browser history", async (
 	await expect(page).toHaveURL(
 		new RegExp(`view=tasks.*siteKey=${siteKey}|siteKey=${siteKey}.*view=tasks`),
 	);
-	await expect(page.getByLabel("当前站点", { exact: true })).toHaveValue(
-		siteKey,
+	await expect(page.getByLabel("当前站点", { exact: true })).toHaveText(
+		siteName,
 	);
 	await page.reload();
-	await expect(page.getByLabel("当前站点", { exact: true })).toHaveValue(
-		siteKey,
+	await expect(page.getByLabel("当前站点", { exact: true })).toHaveText(
+		siteName,
 	);
 	await page.goBack();
 	await expect(
 		page.getByRole("tab", { name: "页面注册", exact: true }),
 	).toHaveAttribute("data-state", "active");
-	await expect(page.getByLabel("当前站点", { exact: true })).toHaveValue(
-		siteKey,
+	await expect(page.getByLabel("当前站点", { exact: true })).toHaveText(
+		siteName,
 	);
 	await page.goForward();
 	await expect(page.locator("header h1")).toHaveText("任务");
-	await expect(page.getByLabel("当前站点", { exact: true })).toHaveValue(
-		siteKey,
+	await expect(page.getByLabel("当前站点", { exact: true })).toHaveText(
+		siteName,
 	);
 });
 
@@ -224,7 +230,10 @@ test("deleted pages link scrolls to deletion recovery after SPA navigation", asy
 		.getByRole("navigation")
 		.getByRole("button", { name: "页面", exact: true })
 		.click();
-	await page.getByLabel("页面状态", { exact: true }).selectOption("deleted");
+	await selectAdminOption(
+		page.getByLabel("页面状态", { exact: true }),
+		"已删除",
+	);
 	await page.getByRole("link", { name: "查看删除恢复", exact: true }).click();
 	await expect(page).toHaveURL(/view=ops.*#deletion-recovery$/);
 	const recovery = page.locator("#deletion-recovery");

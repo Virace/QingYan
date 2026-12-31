@@ -1,7 +1,8 @@
 import type { ScheduledTaskProjection, TaskTypeDefinition } from "@/api/tasks";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 
-import { Field, inputClass, textareaClass } from "../shared/admin-ui";
+import { Field, textareaClass } from "../shared/admin-ui";
 
 export type TaskPayloadDraft = Record<string, unknown>;
 
@@ -187,14 +188,13 @@ export function TaskTypePayloadForm({
 						/>
 					)}
 					<Field label="刷新模式">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.mode) || "replace"}
-							onChange={(event) => setValue("mode", event.target.value)}
+							onValueChange={(value) => setValue("mode", value)}
 						>
-							<option value="append">追加/更新</option>
-							<option value="replace">按来源替换</option>
-						</select>
+							<SelectItem value="append">追加/更新</SelectItem>
+							<SelectItem value="replace">按来源替换</SelectItem>
+						</Select>
 					</Field>
 					{lockedPayloadPaths.has("sitemapUrls") ? (
 						<ReadOnlyPayloadValue
@@ -230,15 +230,14 @@ export function TaskTypePayloadForm({
 						onChange={(value) => setValue("siteKey", value.trim())}
 					/>
 					<Field label="刷新范围">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.scope) || "missing_only"}
-							onChange={(event) => setValue("scope", event.target.value)}
+							onValueChange={(value) => setValue("scope", value)}
 						>
-							<option value="missing_only">仅缺失 Title</option>
-							<option value="force">强制刷新</option>
-							<option value="page_keys">指定页面</option>
-						</select>
+							<SelectItem value="missing_only">仅缺失 Title</SelectItem>
+							<SelectItem value="force">强制刷新</SelectItem>
+							<SelectItem value="page_keys">指定页面</SelectItem>
+						</Select>
 					</Field>
 					<PayloadInput
 						label="页面 Key"
@@ -268,16 +267,15 @@ export function TaskTypePayloadForm({
 						onChange={(value) => setValue("siteKey", value.trim())}
 					/>
 					<Field label="刷新范围">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.scope) || "missing"}
-							onChange={(event) => setValue("scope", event.target.value)}
+							onValueChange={(value) => setValue("scope", value)}
 						>
-							<option value="missing">缺失定位</option>
-							<option value="failed">失败记录</option>
-							<option value="stale">过期记录</option>
-							<option value="all">全部评论</option>
-						</select>
+							<SelectItem value="missing">缺失定位</SelectItem>
+							<SelectItem value="failed">失败记录</SelectItem>
+							<SelectItem value="stale">过期记录</SelectItem>
+							<SelectItem value="all">全部评论</SelectItem>
+						</Select>
 					</Field>
 					<IpVersionField
 						value={readIpVersions(payload.ipVersions)}
@@ -315,20 +313,21 @@ export function TaskTypePayloadForm({
 						onChange={(value) => setValue("siteKey", value.trim())}
 					/>
 					<Field label="临时动作">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.action) || "disable_comments"}
-							onChange={(event) => setValue("action", event.target.value)}
+							onValueChange={(value) => setValue("action", value)}
 						>
-							<option value="disable_comments">临时关闭评论</option>
-							<option value="disable_visitors">临时关闭访客记录</option>
-							<option value="disable_page_views">临时关闭 PV</option>
-							<option value="disable_page_reactions">临时关闭点赞/投票</option>
-							<option value="disable_metadata_persistence">
+							<SelectItem value="disable_comments">临时关闭评论</SelectItem>
+							<SelectItem value="disable_visitors">临时关闭访客记录</SelectItem>
+							<SelectItem value="disable_page_views">临时关闭 PV</SelectItem>
+							<SelectItem value="disable_page_reactions">
+								临时关闭点赞/投票
+							</SelectItem>
+							<SelectItem value="disable_metadata_persistence">
 								临时关闭请求元数据持久化
-							</option>
-							<option value="elevate_captcha">临时提升验证码</option>
-						</select>
+							</SelectItem>
+							<SelectItem value="elevate_captcha">临时提升验证码</SelectItem>
+						</Select>
 					</Field>
 					<PayloadInput
 						label="TTL 秒"
@@ -351,36 +350,33 @@ export function TaskTypePayloadForm({
 						onChange={(value) => setValue("siteKey", value.trim())}
 					/>
 					<Field label="目标类型">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.targetType) || "ip"}
-							onChange={(event) => setValue("targetType", event.target.value)}
+							onValueChange={(value) => setValue("targetType", value)}
 						>
-							<option value="ip">IP</option>
-							<option value="email">邮箱</option>
-							<option value="visitor">访客</option>
-						</select>
+							<SelectItem value="ip">IP</SelectItem>
+							<SelectItem value="email">邮箱</SelectItem>
+							<SelectItem value="visitor">访客</SelectItem>
+						</Select>
 					</Field>
 					<Field label="匹配模式">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.matchMode) || "exact"}
-							onChange={(event) => setValue("matchMode", event.target.value)}
+							onValueChange={(value) => setValue("matchMode", value)}
 						>
-							<option value="exact">精确</option>
-							<option value="cidr">CIDR</option>
-							<option value="wildcard">通配</option>
-						</select>
+							<SelectItem value="exact">精确</SelectItem>
+							<SelectItem value="cidr">CIDR</SelectItem>
+							<SelectItem value="wildcard">通配</SelectItem>
+						</Select>
 					</Field>
 					<Field label="作用范围">
-						<select
-							className={inputClass}
+						<Select
 							value={readText(payload.scope) || "post"}
-							onChange={(event) => setValue("scope", event.target.value)}
+							onValueChange={(value) => setValue("scope", value)}
 						>
-							<option value="post">仅评论提交</option>
-							<option value="all">所有请求</option>
-						</select>
+							<SelectItem value="post">仅评论提交</SelectItem>
+							<SelectItem value="all">所有请求</SelectItem>
+						</Select>
 					</Field>
 					<PayloadInput
 						label="目标值"
@@ -415,16 +411,15 @@ export function TaskTypePayloadForm({
 						onChange={(value) => setValue("siteKey", value.trim())}
 					/>
 					<Field label="无活动也发送">
-						<select
-							className={inputClass}
+						<Select
 							value={readBoolean(payload.sendIfNoActivity) ? "true" : "false"}
-							onChange={(event) =>
-								setValue("sendIfNoActivity", event.target.value === "true")
+							onValueChange={(value) =>
+								setValue("sendIfNoActivity", value === "true")
 							}
 						>
-							<option value="false">无活动时跳过</option>
-							<option value="true">无活动也发送</option>
-						</select>
+							<SelectItem value="false">无活动时跳过</SelectItem>
+							<SelectItem value="true">无活动也发送</SelectItem>
+						</Select>
 					</Field>
 					<PayloadInput
 						label="评论数"

@@ -1,7 +1,6 @@
 import { Dialog } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-
 import {
 	type AdminAllowlistRule,
 	type AdminBlacklistRule,
@@ -23,9 +22,10 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 
 import { PaginationControls } from "../shared/admin-pagination";
-import { EmptyState, Field, inputClass } from "../shared/admin-ui";
+import { EmptyState, Field } from "../shared/admin-ui";
 import { useAdminConfirmDialog } from "../shared/confirm-dialog";
 import {
 	allowlistMatchModeLabels,
@@ -315,16 +315,15 @@ function BlacklistRulesPanel({ siteKey }: { siteKey?: string }) {
 						}}
 					>
 						<Field label="处理方式">
-							<select
-								className={inputClass}
+							<Select
 								value={releaseKind}
-								onChange={(event) =>
-									setReleaseKind(event.target.value as typeof releaseKind)
+								onValueChange={(value) =>
+									setReleaseKind(value as typeof releaseKind)
 								}
 							>
-								<option value="released">提前解除</option>
-								<option value="revoked">撤销误判</option>
-							</select>
+								<SelectItem value="released">提前解除</SelectItem>
+								<SelectItem value="revoked">撤销误判</SelectItem>
+							</Select>
 						</Field>
 						<Field label="处理原因">
 							<Input
@@ -386,40 +385,35 @@ function BlacklistRulesPanel({ siteKey }: { siteKey?: string }) {
 						}}
 					>
 						<Field label="目标类型">
-							<select
-								className={inputClass}
+							<Select
 								value={targetType}
-								onChange={(event) =>
-									setTargetType(event.target.value as TargetType)
-								}
+								onValueChange={(value) => setTargetType(value as TargetType)}
 							>
-								<option value="email">邮箱</option>
-								<option value="visitor">访客</option>
-								<option value="ip">IP</option>
-							</select>
+								<SelectItem value="email">邮箱</SelectItem>
+								<SelectItem value="visitor">访客</SelectItem>
+								<SelectItem value="ip">IP</SelectItem>
+							</Select>
 						</Field>
 						<Field label="匹配模式">
-							<select
-								className={inputClass}
+							<Select
 								value={matchMode}
-								onChange={(event) =>
-									setMatchMode(event.target.value as BlacklistMatchMode)
+								onValueChange={(value) =>
+									setMatchMode(value as BlacklistMatchMode)
 								}
 							>
-								<option value="exact">精确</option>
-								<option value="wildcard">通配</option>
-								<option value="cidr">CIDR</option>
-							</select>
+								<SelectItem value="exact">精确</SelectItem>
+								<SelectItem value="wildcard">通配</SelectItem>
+								<SelectItem value="cidr">CIDR</SelectItem>
+							</Select>
 						</Field>
 						<Field label="作用域">
-							<select
-								className={inputClass}
+							<Select
 								value={scope}
-								onChange={(event) => setScope(event.target.value as Scope)}
+								onValueChange={(value) => setScope(value as Scope)}
 							>
-								<option value="post">当前页面</option>
-								<option value="all">全局</option>
-							</select>
+								<SelectItem value="post">当前页面</SelectItem>
+								<SelectItem value="all">全局</SelectItem>
+							</Select>
 						</Field>
 						<Field label="目标值">
 							<Input
@@ -576,19 +570,18 @@ function AllowlistRulesPanel({ siteKey }: { siteKey?: string }) {
 						setPageIndex(0);
 					}}
 				/>
-				<select
-					className={inputClass}
+				<Select
 					value={targetTypeFilter}
-					onChange={(event) => {
-						setTargetTypeFilter(event.target.value as TargetType | "all");
+					onValueChange={(value) => {
+						setTargetTypeFilter(value as TargetType | "all");
 						setPageIndex(0);
 					}}
 				>
-					<option value="all">全部目标</option>
-					<option value="ip">IP</option>
-					<option value="email">邮箱</option>
-					<option value="visitor">访客</option>
-				</select>
+					<SelectItem value="all">全部目标</SelectItem>
+					<SelectItem value="ip">IP</SelectItem>
+					<SelectItem value="email">邮箱</SelectItem>
+					<SelectItem value="visitor">访客</SelectItem>
+				</Select>
 				<Button type="button" onClick={openCreate}>
 					新增规则
 				</Button>
@@ -674,66 +667,62 @@ function AllowlistRulesPanel({ siteKey }: { siteKey?: string }) {
 					>
 						<div className="grid gap-3 md:grid-cols-2">
 							<Field label="规则范围">
-								<select
-									className={inputClass}
+								<Select
 									value={form.global ? "global" : "site"}
-									onChange={(event) =>
+									onValueChange={(value) =>
 										setForm((current) => ({
 											...current,
-											global: event.target.value === "global",
+											global: value === "global",
 										}))
 									}
 									disabled={Boolean(editingRule)}
 								>
-									<option value="site">当前站点</option>
-									<option value="global">全局</option>
-								</select>
+									<SelectItem value="site">当前站点</SelectItem>
+									<SelectItem value="global">全局</SelectItem>
+								</Select>
 							</Field>
 							<Field label="作用域">
-								<select
-									className={inputClass}
+								<Select
 									value={form.scope}
-									onChange={(event) =>
+									onValueChange={(value) =>
 										setForm((current) => ({
 											...current,
-											scope: event.target.value as Scope,
+											scope: value as Scope,
 										}))
 									}
 								>
-									<option value="post">当前页面</option>
-									<option value="all">全局</option>
-								</select>
+									<SelectItem value="post">当前页面</SelectItem>
+									<SelectItem value="all">全局</SelectItem>
+								</Select>
 							</Field>
 							<Field label="目标类型">
-								<select
-									className={inputClass}
+								<Select
 									value={form.targetType}
-									onChange={(event) =>
-										updateTargetType(event.target.value as TargetType)
+									onValueChange={(value) =>
+										updateTargetType(value as TargetType)
 									}
 								>
-									<option value="ip">IP</option>
-									<option value="email">邮箱</option>
-									<option value="visitor">访客</option>
-								</select>
+									<SelectItem value="ip">IP</SelectItem>
+									<SelectItem value="email">邮箱</SelectItem>
+									<SelectItem value="visitor">访客</SelectItem>
+								</Select>
 							</Field>
 							<Field label="匹配模式">
-								<select
-									className={inputClass}
+								<Select
 									value={form.matchMode}
-									onChange={(event) =>
+									onValueChange={(value) =>
 										setForm((current) => ({
 											...current,
-											matchMode: event.target.value as AllowlistMatchMode,
+											matchMode: value as AllowlistMatchMode,
 										}))
 									}
 								>
 									{allowlistModeOptions[form.targetType].map((mode) => (
-										<option key={mode} value={mode}>
+										<SelectItem key={mode} value={mode}>
 											{labelFor(allowlistMatchModeLabels, mode)}
-										</option>
+										</SelectItem>
 									))}
-								</select>
+								</Select>
 							</Field>
 						</div>
 						<Field label="目标值">

@@ -26,12 +26,12 @@ import {
 	useEffect,
 	useState,
 } from "react";
-
 import { fetchAdminMe, logoutAdmin } from "@/api/session";
 import { Button } from "@/components/ui/button";
+import { Select, SelectItem } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { useAdminNavigationGuard } from "../shared/admin-navigation-guard";
-import { EmptyState, inputClass } from "../shared/admin-ui";
+import { EmptyState } from "../shared/admin-ui";
 import { ThemeMenu } from "./theme-menu";
 import { useAdminNavigation } from "./use-admin-navigation";
 
@@ -452,37 +452,33 @@ export function AdminShell({ onLogout }: { onLogout: () => void }) {
 							<span className="mb-1 block text-xs text-muted-foreground">
 								管理模块
 							</span>
-							<select
-								className={`${inputClass} w-full min-w-0`}
+							<Select
 								value={activeView}
-								onChange={(event) => setView(event.target.value as AdminView)}
+								onValueChange={(value) => setView(value as AdminView)}
 								aria-label="管理模块"
 							>
 								{allVisibleNavItems.map((item) => (
-									<option key={item.id} value={item.id}>
+									<SelectItem key={item.id} value={item.id}>
 										{item.label}
-									</option>
+									</SelectItem>
 								))}
-							</select>
+							</Select>
 						</label>
 						<label className="min-w-0 md:w-44 lg:w-52">
 							<span className="mb-1 block text-xs text-muted-foreground md:sr-only">
 								当前站点
 							</span>
-							<select
-								className={`${inputClass} w-full min-w-0`}
+							<Select
 								value={activeSiteKey}
-								onChange={(event) =>
-									void setView(activeView, event.target.value)
-								}
+								onValueChange={(value) => void setView(activeView, value)}
 								aria-label="当前站点"
 							>
 								{meQuery.data?.sites.map((site) => (
-									<option key={site.siteKey} value={site.siteKey}>
+									<SelectItem key={site.siteKey} value={site.siteKey}>
 										{site.name}
-									</option>
+									</SelectItem>
 								))}
-							</select>
+							</Select>
 						</label>
 					</div>
 					<div className="admin-header-actions flex items-center gap-2">

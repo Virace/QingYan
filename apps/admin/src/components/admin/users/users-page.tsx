@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
 import { Dialog, Tabs } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-
+import { useEffect, useState } from "react";
 import {
+	type AdminGroupKey,
+	type AdminUser,
 	createAdminUser,
 	deleteAdminUser,
 	listAdminGroups,
@@ -11,8 +12,6 @@ import {
 	resetAdminUserPassword,
 	revokeAdminUserSessions,
 	updateAdminUser,
-	type AdminGroupKey,
-	type AdminUser,
 } from "@/api/admin";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -25,8 +24,9 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectItem } from "@/components/ui/select";
 
-import { EmptyState, inputClass } from "../shared/admin-ui";
+import { EmptyState } from "../shared/admin-ui";
 import { useAdminConfirmDialog } from "../shared/confirm-dialog";
 
 const groupOptions: Array<{ key: AdminGroupKey; label: string }> = [
@@ -486,20 +486,17 @@ export function UsersPage({
 						</div>
 						<div className="grid gap-2">
 							<Label htmlFor="user-create-group">用户组</Label>
-							<select
+							<Select
 								id="user-create-group"
-								className={inputClass}
 								value={groupKey}
-								onChange={(event) =>
-									setGroupKey(event.target.value as AdminGroupKey)
-								}
+								onValueChange={(value) => setGroupKey(value as AdminGroupKey)}
 							>
 								{selectableGroups.map((group) => (
-									<option key={group.key} value={group.key}>
+									<SelectItem key={group.key} value={group.key}>
 										{group.label}
-									</option>
+									</SelectItem>
 								))}
-							</select>
+							</Select>
 						</div>
 						{groupKey !== "admin" ? (
 							<SiteKeyPicker
@@ -582,20 +579,19 @@ export function UsersPage({
 						</div>
 						<div className="grid gap-2">
 							<Label htmlFor="user-edit-group">用户组</Label>
-							<select
+							<Select
 								id="user-edit-group"
-								className={inputClass}
 								value={editGroupKey}
-								onChange={(event) =>
-									setEditGroupKey(event.target.value as AdminGroupKey)
+								onValueChange={(value) =>
+									setEditGroupKey(value as AdminGroupKey)
 								}
 							>
 								{selectableGroups.map((group) => (
-									<option key={group.key} value={group.key}>
+									<SelectItem key={group.key} value={group.key}>
 										{group.label}
-									</option>
+									</SelectItem>
 								))}
-							</select>
+							</Select>
 						</div>
 						{editGroupKey !== "admin" ? (
 							<SiteKeyPicker
@@ -606,17 +602,16 @@ export function UsersPage({
 						) : null}
 						<div className="grid gap-2">
 							<Label htmlFor="user-edit-status">账号状态</Label>
-							<select
+							<Select
 								id="user-edit-status"
-								className={inputClass}
 								value={editStatus}
-								onChange={(event) =>
-									setEditStatus(event.target.value as AdminUser["status"])
+								onValueChange={(value) =>
+									setEditStatus(value as AdminUser["status"])
 								}
 							>
-								<option value="active">启用</option>
-								<option value="disabled">停用</option>
-							</select>
+								<SelectItem value="active">启用</SelectItem>
+								<SelectItem value="disabled">停用</SelectItem>
+							</Select>
 						</div>
 						<label className="flex items-center gap-2 text-sm">
 							<input

@@ -7,6 +7,7 @@ import {
 } from "react";
 
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +35,7 @@ export function Field({
 	const control =
 		isValidElement<ComponentProps<"input">>(children) &&
 		(children.type === Input ||
+			children.type === Select ||
 			children.type === "input" ||
 			children.type === "select" ||
 			children.type === "textarea")

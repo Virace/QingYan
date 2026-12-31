@@ -2,7 +2,6 @@ import { Tabs } from "@radix-ui/themes";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-
 import {
 	type AdminSystemSettings,
 	getSystemSettings,
@@ -20,6 +19,7 @@ import {
 	CardTitle,
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectItem } from "@/components/ui/select";
 import {
 	cloneNotificationChannelConfigDraft,
 	createNotificationChannelConfigDraft,
@@ -32,7 +32,6 @@ import {
 	BooleanField,
 	EmptyState,
 	Field,
-	inputClass,
 	SettingsSection,
 	SettingsSubsection,
 	textareaClass,
@@ -356,25 +355,32 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 							<Tabs.Content value="security">
 								<div className="grid gap-4 md:grid-cols-2">
 									<Field label="日志等级">
-										<select
-											className={inputClass}
+										<Select
 											value={draft.logging.level}
-											onChange={(event) =>
+											onValueChange={(value) =>
 												setDraft({
 													...draft,
 													logging: {
 														...draft.logging,
-														level: event.target
-															.value as AdminSystemSettings["logging"]["level"],
+														level:
+															value as AdminSystemSettings["logging"]["level"],
 													},
 												})
 											}
 										>
-											<option value="error">{loggingLevelLabels.error}</option>
-											<option value="warn">{loggingLevelLabels.warn}</option>
-											<option value="info">{loggingLevelLabels.info}</option>
-											<option value="debug">{loggingLevelLabels.debug}</option>
-										</select>
+											<SelectItem value="error">
+												{loggingLevelLabels.error}
+											</SelectItem>
+											<SelectItem value="warn">
+												{loggingLevelLabels.warn}
+											</SelectItem>
+											<SelectItem value="info">
+												{loggingLevelLabels.info}
+											</SelectItem>
+											<SelectItem value="debug">
+												{loggingLevelLabels.debug}
+											</SelectItem>
+										</Select>
 									</Field>
 									<Field label="保留天数">
 										<Input
@@ -931,23 +937,22 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 														/>
 													</Field>
 													<Field label="邮箱哈希算法">
-														<select
-															className={inputClass}
+														<Select
 															value={draft.avatar.external.hashAlgorithm}
-															onChange={(event) =>
+															onValueChange={(value) =>
 																updateAvatar({
 																	...draft.avatar,
 																	external: {
 																		...draft.avatar.external,
-																		hashAlgorithm: event.target
-																			.value as AdminSystemSettings["avatar"]["external"]["hashAlgorithm"],
+																		hashAlgorithm:
+																			value as AdminSystemSettings["avatar"]["external"]["hashAlgorithm"],
 																	},
 																})
 															}
 														>
-															<option value="sha256">SHA-256</option>
-															<option value="md5">MD5</option>
-														</select>
+															<SelectItem value="sha256">SHA-256</SelectItem>
+															<SelectItem value="md5">MD5</SelectItem>
+														</Select>
 													</Field>
 													<Field
 														label="头像 URL 参数"
@@ -975,24 +980,23 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 												</div>
 											)}
 											<Field label="头像形状">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.avatar.display.shape}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														updateAvatar({
 															...draft.avatar,
 															display: {
 																...draft.avatar.display,
-																shape: event.target
-																	.value as AdminSystemSettings["avatar"]["display"]["shape"],
+																shape:
+																	value as AdminSystemSettings["avatar"]["display"]["shape"],
 															},
 														})
 													}
 												>
-													<option value="circle">圆形</option>
-													<option value="rounded">圆角</option>
-													<option value="square">方形</option>
-												</select>
+													<SelectItem value="circle">圆形</SelectItem>
+													<SelectItem value="rounded">圆角</SelectItem>
+													<SelectItem value="square">方形</SelectItem>
+												</Select>
 											</Field>
 											<Field
 												label="显示尺寸"
@@ -1068,24 +1072,21 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 											{showMailDetails(draft) ? (
 												<>
 													<Field label="评论邮件格式">
-														<select
-															className={inputClass}
+														<Select
 															value={draft.mail.commentFormat}
-															onChange={(event) =>
+															onValueChange={(value) =>
 																setDraft({
 																	...draft,
 																	mail: {
 																		...draft.mail,
-																		commentFormat: event.target.value as
-																			| "html"
-																			| "text",
+																		commentFormat: value as "html" | "text",
 																	},
 																})
 															}
 														>
-															<option value="text">纯文本</option>
-															<option value="html">HTML</option>
-														</select>
+															<SelectItem value="text">纯文本</SelectItem>
+															<SelectItem value="html">HTML</SelectItem>
+														</Select>
 													</Field>
 													<Field label="SMTP Host">
 														<Input
@@ -1265,29 +1266,28 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 										</p>
 										<div className="mt-4 grid gap-4 md:grid-cols-2">
 											<Field label="发送任务处理方式">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.notifications.delivery.queueBackend}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															notifications: {
 																...draft.notifications,
 																delivery: {
 																	...draft.notifications.delivery,
-																	queueBackend: event.target.value as
-																		| "database"
-																		| "bullmq",
+																	queueBackend: value as "database" | "bullmq",
 																},
 															},
 														})
 													}
 												>
-													<option value="database">内置处理（推荐）</option>
-													<option value="bullmq">
+													<SelectItem value="database">
+														内置处理（推荐）
+													</SelectItem>
+													<SelectItem value="bullmq">
 														独立处理服务（需额外部署）
-													</option>
-												</select>
+													</SelectItem>
+												</Select>
 											</Field>
 											<Field label="全局每分钟上限">
 												<Input
@@ -1436,37 +1436,36 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 									>
 										<div className="grid gap-4 md:grid-cols-2">
 											<Field label="验证码服务">
-												<select
+												<Select
 													aria-label="验证码服务"
-													className={inputClass}
 													value={draft.captcha.provider}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															captcha: {
 																...draft.captcha,
-																provider: event.target
-																	.value as AdminSystemSettings["captcha"]["provider"],
+																provider:
+																	value as AdminSystemSettings["captcha"]["provider"],
 															},
 														})
 													}
 												>
-													<option value="image">
+													<SelectItem value="image">
 														{captchaProviderLabels.image}
-													</option>
-													<option value="turnstile">
+													</SelectItem>
+													<SelectItem value="turnstile">
 														{captchaProviderLabels.turnstile}
-													</option>
-													<option value="hcaptcha">
+													</SelectItem>
+													<SelectItem value="hcaptcha">
 														{captchaProviderLabels.hcaptcha}
-													</option>
-													<option value="recaptcha">
+													</SelectItem>
+													<SelectItem value="recaptcha">
 														{captchaProviderLabels.recaptcha}
-													</option>
-													<option value="geetest">
+													</SelectItem>
+													<SelectItem value="geetest">
 														{captchaProviderLabels.geetest}
-													</option>
-												</select>
+													</SelectItem>
+												</Select>
 											</Field>
 										</div>
 										{draft.captcha.provider === "image" ? (
@@ -1672,30 +1671,29 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 										{draft.captcha.provider === "recaptcha" ? (
 											<SettingsSubsection title="Google reCAPTCHA">
 												<Field label="reCAPTCHA 验证模式">
-													<select
-														className={inputClass}
+													<Select
 														value={draft.captcha.recaptcha.variant}
-														onChange={(event) =>
+														onValueChange={(value) =>
 															setDraft({
 																...draft,
 																captcha: {
 																	...draft.captcha,
 																	recaptcha: {
 																		...draft.captcha.recaptcha,
-																		variant: event.target
-																			.value as AdminSystemSettings["captcha"]["recaptcha"]["variant"],
+																		variant:
+																			value as AdminSystemSettings["captcha"]["recaptcha"]["variant"],
 																	},
 																},
 															})
 														}
 													>
-														<option value="score_based">
+														<SelectItem value="score_based">
 															{recaptchaVariantLabels.score_based}
-														</option>
-														<option value="policy_based_challenge">
+														</SelectItem>
+														<SelectItem value="policy_based_challenge">
 															{recaptchaVariantLabels.policy_based_challenge}
-														</option>
-													</select>
+														</SelectItem>
+													</Select>
 												</Field>
 												<Field label="reCAPTCHA Project ID">
 													<Input
@@ -1927,15 +1925,14 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 												}
 											/>
 											<Field label="加载方式">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.ipRegion.cachePolicy}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															ipRegion: {
 																...draft.ipRegion,
-																cachePolicy: event.target.value as
+																cachePolicy: value as
 																	| "file"
 																	| "vectorIndex"
 																	| "content",
@@ -1943,27 +1940,26 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 														})
 													}
 												>
-													<option value="file">
+													<SelectItem value="file">
 														{ipRegionCachePolicyLabels.file}
-													</option>
-													<option value="vectorIndex">
+													</SelectItem>
+													<SelectItem value="vectorIndex">
 														{ipRegionCachePolicyLabels.vectorIndex}
-													</option>
-													<option value="content">
+													</SelectItem>
+													<SelectItem value="content">
 														{ipRegionCachePolicyLabels.content}
-													</option>
-												</select>
+													</SelectItem>
+												</Select>
 											</Field>
 											<Field label="默认地域精度">
-												<select
-													className={inputClass}
+												<Select
 													value={draft.ipRegion.precision}
-													onChange={(event) =>
+													onValueChange={(value) =>
 														setDraft({
 															...draft,
 															ipRegion: {
 																...draft.ipRegion,
-																precision: event.target.value as
+																precision: value as
 																	| "country"
 																	| "province"
 																	| "city",
@@ -1971,10 +1967,10 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 														})
 													}
 												>
-													<option value="country">国家</option>
-													<option value="province">省份</option>
-													<option value="city">城市</option>
-												</select>
+													<SelectItem value="country">国家</SelectItem>
+													<SelectItem value="province">省份</SelectItem>
+													<SelectItem value="city">城市</SelectItem>
+												</Select>
 											</Field>
 											<BooleanField
 												label="每月自动更新"

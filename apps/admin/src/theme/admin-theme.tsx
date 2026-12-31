@@ -81,6 +81,11 @@ export function AdminThemeProvider({ children }: { children: ReactNode }) {
 	const resolvedTheme = resolveTheme(preference, systemDark);
 
 	useEffect(() => {
+		document.documentElement.classList.toggle("dark", resolvedTheme === "dark");
+		document.documentElement.style.colorScheme = resolvedTheme;
+	}, [resolvedTheme]);
+
+	useEffect(() => {
 		if (typeof window === "undefined" || !window.matchMedia) {
 			return;
 		}
