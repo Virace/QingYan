@@ -10,12 +10,14 @@ export class TaskAuditRepository {
 	public async list(
 		input: TaskListQuery & {
 			allowedSiteIds?: number[];
+			actorId?: string;
 			searchTypes?: string[];
 		},
 	) {
 		const taskType = sql`${auditLogs.payloadJson} ->> 'taskType'`;
 		const whereCondition = and(
 			like(auditLogs.action, "task.%"),
+			input.actorId ? eq(auditLogs.actorId, input.actorId) : undefined,
 			input.allowedSiteIds
 				? and(
 						eq(auditLogs.actorType, "admin_user"),

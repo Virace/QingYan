@@ -4,6 +4,7 @@ import type { Pool } from "pg";
 import type { AppDatabase } from "../db/client";
 import type { LoggerManager } from "../logging/logger-manager";
 import type { AdminBootstrap } from "../modules/admin/bootstrap-service";
+import type { AdminActor } from "../modules/admin/session-service";
 import type { DevMockService } from "../modules/dev/mock-service";
 import type { AkismetClient } from "../modules/comments/akismet-client";
 import type { CommentMetadataResolver } from "../modules/comments/metadata/resolver";
@@ -77,5 +78,10 @@ declare module "fastify" {
 
 	interface FastifyRequest {
 		context?: RequestContext;
+		automationActor?: AdminActor;
+	}
+
+	interface FastifyContextConfig {
+		automationEffect?: "read" | "write";
 	}
 }

@@ -3,27 +3,13 @@ import { joinPublicPath } from "./config/public-path";
 import type { AppRuntimeOptions } from "./config/runtime-options";
 import type { AppConfig } from "./config/types";
 import { createMemoryLoggerManager } from "./logging/memory-logger-manager";
-import { adminAllowlistRoutes } from "./modules/admin/allowlist-routes";
-import { adminBlacklistRoutes } from "./modules/admin/blacklist-routes";
-import { adminOpsRoutes } from "./modules/admin/ops-routes";
-import { adminOverviewRoutes } from "./modules/admin/overview-routes";
-import { adminNotificationTemplateRoutes } from "./modules/admin/notification-template-routes";
-import { adminPageRegistryRoutes } from "./modules/admin/page-registry-routes";
-import { adminPagesRoutes } from "./modules/admin/pages-routes";
 import { adminProfileRoutes } from "./modules/admin/profile-routes";
 import { createPasswordHash } from "./modules/admin/password-hash";
 import { adminSessionRoutes } from "./modules/admin/session-routes";
-import { adminSettingsRoutes } from "./modules/admin/settings-routes";
-import { adminSitesRoutes } from "./modules/admin/sites-routes";
-import { adminSystemSettingsRoutes } from "./modules/admin/system-settings-routes";
-import { adminTasksRoutes } from "./modules/admin/tasks-routes";
 import { adminUiRoutes } from "./modules/admin/ui-routes";
-import { adminCommentersRoutes } from "./modules/admin/commenters-routes";
-import { adminVisitorsRoutes } from "./modules/admin/visitors-routes";
-import { adminUsersRoutes } from "./modules/admin/admin-users-routes";
-import { adminWafRoutes } from "./modules/admin/waf-routes";
+import { adminBusinessRoutes } from "./modules/admin/business-routes";
+import { agentAdminRoutes } from "./modules/automation/admin-routes";
 import { automationRoutes } from "./modules/automation/routes";
-import { commentsAdminRoutes } from "./modules/comments/admin-routes";
 import type { AkismetClient } from "./modules/comments/akismet-client";
 import { captchaWidgetRoutes } from "./modules/comments/captcha-widget-routes";
 import type { CommentMetadataResolver } from "./modules/comments/metadata/resolver";
@@ -297,15 +283,6 @@ export async function buildApp(
 		});
 	}
 
-	await app.register(adminOverviewRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/overview"),
-	});
-	await app.register(adminOpsRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/ops"),
-	});
-	await app.register(adminTasksRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/tasks"),
-	});
 	await app.register(commentsPublicRoutes, {
 		prefix: joinPublicPath(publicPath, "/api"),
 	});
@@ -315,47 +292,14 @@ export async function buildApp(
 	await app.register(notificationsPublicRoutes, {
 		prefix: joinPublicPath(publicPath, "/notifications"),
 	});
-	await app.register(commentsAdminRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/comments"),
+	await app.register(adminBusinessRoutes, {
+		prefix: joinPublicPath(publicPath, "/api/admin"),
+	});
+	await app.register(agentAdminRoutes, {
+		prefix: joinPublicPath(publicPath, "/api/admin/agent"),
 	});
 	await app.register(automationRoutes, {
 		prefix: joinPublicPath(publicPath, "/api/automation"),
-	});
-	await app.register(adminPagesRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/pages"),
-	});
-	await app.register(adminPageRegistryRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/page-registry"),
-	});
-	await app.register(adminCommentersRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/commenters"),
-	});
-	await app.register(adminVisitorsRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/visitors"),
-	});
-	await app.register(adminBlacklistRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/blacklist"),
-	});
-	await app.register(adminWafRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/waf"),
-	});
-	await app.register(adminAllowlistRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/allowlist"),
-	});
-	await app.register(adminSitesRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/sites"),
-	});
-	await app.register(adminSettingsRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/settings"),
-	});
-	await app.register(adminSystemSettingsRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/system-settings"),
-	});
-	await app.register(adminNotificationTemplateRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin/notification-templates"),
-	});
-	await app.register(adminUsersRoutes, {
-		prefix: joinPublicPath(publicPath, "/api/admin"),
 	});
 	await app.register(adminProfileRoutes, {
 		prefix: joinPublicPath(publicPath, "/api/admin/profile"),

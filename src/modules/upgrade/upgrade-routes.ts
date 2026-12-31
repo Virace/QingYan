@@ -40,6 +40,16 @@ export const upgradeRoutes: FastifyPluginAsync<{
 		} catch (error) {
 			if (
 				error instanceof Error &&
+				error.message === "AGENT_USERNAME_CONFLICT"
+			) {
+				throw new AppError(
+					409,
+					"AGENT_USERNAME_CONFLICT",
+					"助手的保留用户名或内部邮箱已被占用，请先处理冲突。",
+				);
+			}
+			if (
+				error instanceof Error &&
 				error.message.startsWith("UPGRADE_STATE_INVALID:")
 			) {
 				throw new AppError(

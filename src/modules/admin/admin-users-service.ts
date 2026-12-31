@@ -1,12 +1,13 @@
 import type { DatabaseExecutor } from "../../db/client";
 import type { SecurityToolkit } from "../../plugins/security";
+import { AGENT_USERNAME } from "../automation/identity";
 import { AppError, ResourceNotFoundError } from "../shared/errors";
 import {
 	permissionsForGroup,
 	systemGroups,
 	type AdminGroupKey,
 } from "./permissions";
-import type { AuthenticatedAdminSession } from "./session-service";
+import type { AdminActor } from "./session-service";
 import { AdminUsersRepository } from "./admin-users-repository";
 import { createPasswordHash } from "./password-hash";
 import { requireCanTargetUser, requireInitialAdmin } from "./authorization";
@@ -111,7 +112,7 @@ export class AdminUsersService {
 
 	private async assertGroupAssignable(
 		input: {
-			session: AuthenticatedAdminSession;
+			session: AdminActor;
 			groupKey: AdminGroupKey;
 		},
 		repository = this.repository,
@@ -142,7 +143,7 @@ export class AdminUsersService {
 	}
 
 	private async writeUserAudit(input: {
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 		action: string;
 		target: Awaited<ReturnType<AdminUsersService["serializeUser"]>>;
 		payload?: Record<string, unknown>;
@@ -174,7 +175,7 @@ export class AdminUsersService {
 
 	private async assertCanMutateTarget(
 		input: {
-			session: AuthenticatedAdminSession;
+			session: AdminActor;
 			target: Awaited<ReturnType<AdminUsersService["serializeUser"]>>;
 			nextGroupKey?: AdminGroupKey;
 			nextStatus?: "active" | "disabled" | "deleted";
@@ -240,7 +241,7 @@ export class AdminUsersService {
 	}
 
 	public async createUser(input: {
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 		username: string;
 		email: string;
 		displayName: string;
@@ -249,6 +250,13 @@ export class AdminUsersService {
 		siteKeys: string[];
 		passwordChangeRequired: boolean;
 	}) {
+		if (input.username === AGENT_USERNAME) {
+			throw new AppError(
+				409,
+				"AGENT_USERNAME_CONFLICT",
+				"用户名 assistant 已由助手保留，请使用其他用户名。",
+			);
+		}
 		const passwordHash = createPasswordHash(input.password);
 		const user = await this.db.transaction(async (tx) => {
 			const repository = new AdminUsersRepository(tx);
@@ -293,7 +301,7 @@ export class AdminUsersService {
 	}
 
 	public async updateUser(input: {
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 		userId: number;
 		email?: string;
 		displayName?: string;
@@ -400,10 +408,7 @@ export class AdminUsersService {
 		};
 	}
 
-	public async deleteUser(input: {
-		session: AuthenticatedAdminSession;
-		userId: number;
-	}) {
+	public async deleteUser(input: { session: AdminActor; userId: number }) {
 		return this.updateUser({
 			session: input.session,
 			userId: input.userId,
@@ -412,7 +417,7 @@ export class AdminUsersService {
 	}
 
 	public async revokeSessions(input: {
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 		userId: number;
 		loginBlockPreset?: "none" | "1h" | "1d" | "7d" | "custom";
 		loginBlockedUntil?: string;
@@ -466,7 +471,7 @@ export class AdminUsersService {
 	}
 
 	public async resetPassword(input: {
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 		userId: number;
 		password: string;
 		passwordChangeRequired: boolean;

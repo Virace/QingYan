@@ -130,6 +130,22 @@
 }
 ```
 
+## Agent
+
+人类管理员从单独的「Agent」页管理专用助手。以下接口需要后台会话，写入还需现有 Origin 和 CSRF 校验。读取要求 `users.read`，修改要求 `users.update`。只有初始管理员能授予「管理员」或管理已具备该角色的助手。自动化 Bearer 不能进入本组接口，普通用户管理也不接受助手账号。
+
+| 接口 | 请求和返回 |
+| --- | --- |
+| `GET /api/admin/agent` | 返回 `version`、`username`、`displayName`、`badge`、`avatarUrl`、`website`、`email`、`effectiveEmail`、`enabled`、`groupKey`、`siteKeys`、`sites`、`canManage`、`canGrantAdmin`、`tokens`。 |
+| `PATCH /api/admin/agent/profile` | 提交 `version`、`displayName` 和可为 `null` 的 `badge`、`avatarUrl`、`website`、`email`。邮箱为空时跟随初始管理员，徽标为空时隐藏。返回最新页面。 |
+| `PATCH /api/admin/agent/access` | 提交 `version`、`enabled`、`groupKey`、`siteKeys`、`acknowledgeRisk: true`。用户组可选 `site_moderator`、`site_admin`、`admin`，最后一项使用空的 `siteKeys` 表示全部站点。其他组的空数组表示无授权站点。返回最新页面。 |
+| `GET /api/admin/agent/tokens` | 返回 `{tokens}`。每条有 `id`、`name`、`siteKey`、`readOnly`、`createdAt`、`expiresAt`、`lastUsedAt`、`revokedAt`。 |
+| `POST /api/admin/agent/tokens` | 提交 `version`、`name`、`siteKey`、`readOnly`、`days`、`acknowledgeRisk: true`。仅「管理员」可以显式指定 `siteKey: null` 授予整个实例。默认只读，默认 30 天，允许 1–365 天的整数。 |
+| `POST /api/admin/agent/tokens/{id}/rotate` | 提交 `version`、`days`、`acknowledgeRisk: true`。只允许换发有效令牌，保留名称、范围和只读状态。原令牌立即失效。 |
+| `DELETE /api/admin/agent/tokens/{id}` | 撤销对应令牌，返回 `{"ok":true}`。保留脱敏记录。 |
+
+签发和换发成功仅返回 `{id, expiresAt, token}`。响应为 `no-store`。密钥仅在当前结果弹窗中显示，关闭时清除。不可写入浏览器存储或查询缓存。若未收到响应，先刷新列表核对结果，必要时撤销后重新生成。每次变更后使用最新页面的 `version`，最近使用时间不影响此版本。`409 AGENT_CHANGED` 需刷新并重新核对输入。`400 AGENT_RISK_CONFIRMATION_REQUIRED` 表示缺少本次授权或签发的风险确认。该字段只用于管理端配置，不能代替[当前会话对实际业务操作的同意](automation.md)。
+
 ## Overview
 
 ### `GET /api/admin/overview`

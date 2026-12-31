@@ -320,7 +320,10 @@ describe("admin notification channel test", () => {
 			channelType: "email",
 			channelName: "默认邮件",
 		});
-		const [admin] = await fixture.app.db.select().from(adminUsers).limit(1);
+		const [admin] = await fixture.app.db
+			.select()
+			.from(adminUsers)
+			.where(eq(adminUsers.isInitialAdmin, true));
 		expect(await fixture.app.db.select().from(notificationDeliveries)).toEqual([
 			expect.objectContaining({
 				id: body.deliveryId,

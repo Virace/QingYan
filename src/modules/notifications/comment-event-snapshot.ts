@@ -1,6 +1,7 @@
 import { eq } from "drizzle-orm";
 import type { DatabaseExecutor } from "../../db/client";
 import {
+	adminUsers,
 	comments,
 	pageThreads,
 	sites,
@@ -16,6 +17,8 @@ export async function captureCommentEventSnapshot(
 	const [snapshot] = await db
 		.select({
 			comment: comments,
+			// 邮件沿用发布当时的署名，只保存徽标所需信息。
+			staff: { isAgent: adminUsers.isAgent, badge: adminUsers.agentBadge },
 			thread: pageThreads,
 			site: sites,
 			settings: {
@@ -31,6 +34,7 @@ export async function captureCommentEventSnapshot(
 		.from(comments)
 		.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
 		.innerJoin(sites, eq(sites.id, comments.siteId))
+		.leftJoin(adminUsers, eq(adminUsers.id, comments.authorUserId))
 		.leftJoin(siteSettings, eq(siteSettings.siteId, comments.siteId))
 		.leftJoin(
 			commentRequestMetadata,

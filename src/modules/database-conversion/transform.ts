@@ -4,6 +4,7 @@ import {
 	hashKey,
 	toUtcTimestamp,
 } from "../../db/values";
+import { AGENT_INTERNAL_EMAIL, AGENT_USERNAME } from "../automation/identity";
 import { targetColumns } from "./model";
 import { INLINE_METADATA, type SourceRow, type SqliteSource } from "./source";
 
@@ -47,9 +48,15 @@ export function createContext(
 		bootstrap.password_hash = bootstrapOverrides.passwordHash;
 	if (bootstrapOverrides?.consolePath)
 		bootstrap.console_path = bootstrapOverrides.consolePath;
-	const user = source
-		.rows("admin_users")
-		.find((row) => row.username === bootstrap.username);
+	const users = source.rows("admin_users");
+	if (
+		users.some(
+			(row) =>
+				row.username === AGENT_USERNAME || row.email === AGENT_INTERNAL_EMAIL,
+		)
+	)
+		throw new Error("AGENT_USERNAME_CONFLICT");
+	const user = users.find((row) => row.username === bootstrap.username);
 	if (!user)
 		throw new Error("BOOTSTRAP_EFFECTIVE_USER_REQUIRES_RECONCILIATION");
 	const retiredTaskIds = new Set(
@@ -211,6 +218,7 @@ export function transformRow(
 		converted.claimExpiresAt = null;
 		row.snapshot_json = JSON.stringify(converted);
 	}
+	if (table === "admin_users") row.is_agent = 0;
 	if (table === "admin_users" && Number(row.id) === context.initialUserId) {
 		if (row.password_hash !== context.bootstrap.password_hash)
 			context.differences.push({

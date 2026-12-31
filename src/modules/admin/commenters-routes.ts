@@ -22,7 +22,7 @@ export const adminCommentersRoutes: FastifyPluginAsync = async (fastify) => {
 	);
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminCommentersQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
 			throw new InvalidRequestError({

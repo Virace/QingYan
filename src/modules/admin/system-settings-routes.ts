@@ -23,6 +23,8 @@ import { NotificationChannelTestService } from "../notifications/channel-test-se
 import { MailTestService } from "../notifications/mail-test-service";
 import { RuntimeSystemSettingsService } from "../system-settings/service";
 import { NotificationChannelConfigsRepository } from "../notifications/channel-configs-repository";
+import { channelSummaries } from "../automation/settings";
+import type { AdminActor } from "./session-service";
 
 export const adminSystemSettingsRoutes: FastifyPluginAsync = async (
 	fastify,
@@ -39,22 +41,31 @@ export const adminSystemSettingsRoutes: FastifyPluginAsync = async (
 		createAdminSystemSettingsDefaults(fastify.config),
 	);
 	const channelConfigs = new NotificationChannelConfigsRepository(fastify.db);
-
-	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
-		requirePermission(session, "system_settings.read");
-		const settings = await service.getSettings();
+	async function presentSettings(
+		actor: AdminActor,
+		settings: Awaited<ReturnType<typeof service.getSettings>>,
+	) {
+		const configs = await channelConfigs.list();
+		const { directory: _directory, ...logging } = settings.logging;
 		return {
 			...settings,
+			logging: actor.automation ? logging : settings.logging,
 			notifications: {
 				...settings.notifications,
-				channelConfigs: await channelConfigs.list(),
+				channelConfigs: actor.automation ? channelSummaries(configs) : configs,
 			},
 		};
+	}
+
+	fastify.get("/", async (request) => {
+		const session = await sessionService.requireActor(request);
+		requirePermission(session, "system_settings.read");
+		const settings = await service.getSettings();
+		return presentSettings(session, settings);
 	});
 
 	fastify.put("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const parsed = adminSystemSettingsBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -68,17 +79,11 @@ export const adminSystemSettingsRoutes: FastifyPluginAsync = async (
 			requestId: request.context?.requestId,
 			actorUserId: session.user.id,
 		});
-		return {
-			...settings,
-			notifications: {
-				...settings.notifications,
-				channelConfigs: await channelConfigs.list(),
-			},
-		};
+		return presentSettings(session, settings);
 	});
 
 	fastify.patch("/sections/:section", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const parsedParams = adminSystemSettingsSectionParamsSchema.safeParse(
 			request.params,
@@ -107,17 +112,11 @@ export const adminSystemSettingsRoutes: FastifyPluginAsync = async (
 				actorUserId: session.user.id,
 			},
 		);
-		return {
-			...settings,
-			notifications: {
-				...settings.notifications,
-				channelConfigs: await channelConfigs.list(),
-			},
-		};
+		return presentSettings(session, settings);
 	});
 
 	fastify.post("/notifications/channel-test", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const parsed = adminNotificationChannelTestBodySchema.safeParse(
 			request.body,
@@ -142,7 +141,7 @@ export const adminSystemSettingsRoutes: FastifyPluginAsync = async (
 	});
 
 	fastify.post("/mail/test", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const parsed = adminMailTestBodySchema.safeParse(request.body);
 		if (!parsed.success) {

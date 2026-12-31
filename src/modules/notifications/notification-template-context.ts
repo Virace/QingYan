@@ -5,6 +5,7 @@ import type { AppConfig } from "../../config/types";
 import type { DatabaseExecutor } from "../../db/client";
 import {
 	adminBootstrapState,
+	adminUsers,
 	commentModeration,
 	commentRequestMetadata,
 	comments,
@@ -17,7 +18,10 @@ import { normalizePagePath } from "../shared/page-url";
 import type { NotificationDeliveryRecord, TaskRunRecord } from "../tasks/types";
 import { CommenterPreferencesRepository } from "./commenter-preferences-repository";
 import { UnsubscribeTokenService } from "./unsubscribe-token-service";
-import { readCommentEventSnapshot } from "./comment-event-snapshot";
+import {
+	type CommentEventSnapshot,
+	readCommentEventSnapshot,
+} from "./comment-event-snapshot";
 
 export interface NotificationTemplateContextBuilderInput {
 	task: TaskRunRecord;
@@ -63,14 +67,32 @@ function trustedPageUrl(pageUrl: string | null, allowedOrigins: string[]) {
 	return url.toString();
 }
 
-function badgeLabelForReply(input: {
-	authorIdentity: string;
-	verifiedAuthorJson: string | null | undefined;
-}): string {
-	if (input.authorIdentity !== "verified" && input.authorIdentity !== "staff") {
+async function badgeLabelForReply(
+	db: DatabaseExecutor,
+	comment: Pick<
+		typeof comments.$inferSelect,
+		"authorIdentity" | "authorUserId"
+	>,
+	verifiedAuthorJson: string | null | undefined,
+	snapshot?: CommentEventSnapshot,
+) {
+	if (
+		comment.authorIdentity !== "verified" &&
+		comment.authorIdentity !== "staff"
+	) {
 		return "";
 	}
-	return mergeVerifiedAuthorSettings(input.verifiedAuthorJson).badgeLabel;
+	const settings = mergeVerifiedAuthorSettings(verifiedAuthorJson);
+	let staff = snapshot?.staff;
+	if (!snapshot && comment.authorUserId) {
+		[staff] = await db
+			.select({ isAgent: adminUsers.isAgent, badge: adminUsers.agentBadge })
+			.from(adminUsers)
+			.where(eq(adminUsers.id, comment.authorUserId))
+			.limit(1);
+	}
+	if (staff?.isAgent) return settings.enabled ? (staff.badge ?? "") : "";
+	return settings.badgeLabel;
 }
 
 function authorLabel(authorName: string, badgeLabel: string): string {
@@ -243,10 +265,12 @@ export class NotificationTemplateContextBuilder {
 			return {};
 		}
 		const replyAuthorName = fallbackText(reply.authorName, "评论者");
-		const replyBadgeLabel = badgeLabelForReply({
-			authorIdentity: reply.authorIdentity,
-			verifiedAuthorJson: settings?.verifiedAuthorJson,
-		});
+		const replyBadgeLabel = await badgeLabelForReply(
+			this.db,
+			reply,
+			settings?.verifiedAuthorJson,
+			snapshot,
+		);
 
 		const transient = await this.buildTransient(input);
 
@@ -337,10 +361,12 @@ export class NotificationTemplateContextBuilder {
 			return {};
 		}
 		const commentAuthorName = fallbackText(comment.authorName, "评论者");
-		const badgeLabel = badgeLabelForReply({
-			authorIdentity: comment.authorIdentity,
-			verifiedAuthorJson: settings?.verifiedAuthorJson,
-		});
+		const badgeLabel = await badgeLabelForReply(
+			this.db,
+			comment,
+			settings?.verifiedAuthorJson,
+			snapshot,
+		);
 		const [bootstrap] = await this.db
 			.select({ consolePath: adminBootstrapState.consolePath })
 			.from(adminBootstrapState)

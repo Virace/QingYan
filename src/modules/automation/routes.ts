@@ -3,9 +3,11 @@ import { z } from "zod";
 import type { AppTransaction } from "../../db/client";
 import { auditLogs } from "../../db/schema";
 import { AdminManagementService } from "../admin/management-service";
+import { permissionsForAutomation } from "../admin/permissions";
 import { AdminRepository } from "../admin/repository";
 import { AppError, InvalidRequestError } from "../shared/errors";
 import { commentInputLimitHardCaps } from "../shared/site-settings-defaults";
+import { automationBusinessRoutes } from "./business-routes";
 import {
 	commentId,
 	getAutomationComment,
@@ -25,6 +27,8 @@ const replyInput = z.strictObject({
 	expectedUpdatedAt: version,
 });
 
+const siteSelector = z.object({ siteKey: z.string().min(1).optional() });
+
 function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 	const result = schema.safeParse(value);
 	if (!result.success) throw new InvalidRequestError();
@@ -35,21 +39,28 @@ export const automationRoutes: FastifyPluginAsync = async (fastify) => {
 	fastify.addHook("onRequest", async (_, reply) => {
 		reply.header("Cache-Control", "no-store");
 	});
+	await fastify.register(automationBusinessRoutes);
 
 	async function authorized<T>(
 		request: FastifyRequest,
 		action: "list" | "read" | "reply",
 		targetId: string | undefined,
-		handle: (tx: AppTransaction, token: AutomationIdentity) => Promise<T>,
+		handle: (
+			tx: AppTransaction,
+			token: AutomationIdentity & { siteId: number },
+		) => Promise<T>,
 	) {
 		const result = await fastify.db.transaction(async (tx) => {
 			const token = await authenticateAutomation(
 				tx,
 				request.headers.authorization,
 			);
+			const scope = parse(siteSelector, request.query);
+			const selected = fastify.siteRegistry.getRegisteredSite(scope.siteKey);
+			const siteId = token.siteId ?? selected?.id;
 			const audit = (outcome: string) =>
 				tx.insert(auditLogs).values({
-					siteId: token.siteId,
+					siteId,
 					actorType: "automation",
 					actorId: String(token.userId),
 					action: `automation.comments.${action}`,
@@ -58,14 +69,31 @@ export const automationRoutes: FastifyPluginAsync = async (fastify) => {
 					payloadJson: JSON.stringify({ credentialId: token.id, outcome }),
 				});
 			try {
-				if (!token.allowRead || (action === "reply" && !token.allowReply))
+				if (!siteId || (scope.siteKey && selected?.id !== siteId)) {
+					throw new AppError(
+						403,
+						"AUTOMATION_SCOPE_REQUIRED",
+						"请指定令牌授权范围内的站点。",
+					);
+				}
+				const permissions = permissionsForAutomation(
+					token.groupKey,
+					token.siteId,
+				);
+				if (
+					!permissions.includes("comments.read") ||
+					(action === "reply" &&
+						(token.readOnly || !permissions.includes("comments.reply")))
+				)
 					throw new AppError(
 						403,
 						"AUTOMATION_PERMISSION_REQUIRED",
 						"当前令牌或账号没有所需权限。",
 					);
 				// 业务回滚时保留拒绝原因，成功回复与审计一并提交。
-				const data = await tx.transaction((inner) => handle(inner, token));
+				const data = await tx.transaction((inner) =>
+					handle(inner, { ...token, siteId }),
+				);
 				await audit("success");
 				return { data };
 			} catch (error) {

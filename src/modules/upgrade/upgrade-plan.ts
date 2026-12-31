@@ -16,6 +16,7 @@ export interface UpgradeMigrationStep {
 
 export interface UpgradeApplicationStep {
 	name: string;
+	blocker?: string;
 	fromVersion?: string;
 	toVersion?: string;
 	summary?: JsonValue;

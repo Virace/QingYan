@@ -14,6 +14,21 @@ import { assertPageKeyAvailable, lockPageKey } from "../shared/page-key";
 import { AppError, ResourceNotFoundError } from "../shared/errors";
 import { findDelayedDeletionPages } from "./deletion-state";
 
+type PageLifecycleTarget = {
+	pageKey: string;
+	siteId?: number;
+	siteKey?: string;
+	expectedUpdatedAt?: string;
+};
+
+function pageSelectionChanged() {
+	return new AppError(
+		409,
+		"PAGE_SELECTION_CHANGED",
+		"页面或版本已变化，请重新核对清单。",
+	);
+}
+
 type ReconcileRegisteredPendingCandidatesInput = {
 	siteKey?: string;
 	pageKeys?: string[];
@@ -530,35 +545,40 @@ export class PageRegistryService {
 		});
 	}
 
-	public async trashPage(input: {
-		pageKey: string;
-		siteId?: number;
-		siteKey?: string;
-	}) {
+	public async trashPage(input: PageLifecycleTarget) {
 		return this.setPageLifecycle(input, "trash");
 	}
 
-	public async restorePage(input: {
-		pageKey: string;
-		siteId?: number;
-		siteKey?: string;
-	}) {
+	public async restorePage(input: PageLifecycleTarget) {
 		return this.setPageLifecycle(input, "active");
 	}
 
-	public async deletePage(input: {
-		pageKey: string;
-		siteId?: number;
-		siteKey?: string;
-	}) {
+	public async deletePage(input: PageLifecycleTarget) {
 		return this.setPageLifecycle(input, "deleted");
 	}
 
-	public async clearTrash(input: { siteId?: number; siteKey?: string }) {
+	public async clearTrash(input: {
+		siteId?: number;
+		siteKey?: string;
+		targets?: Array<{ pageKey: string; expectedUpdatedAt: string }>;
+	}) {
 		const nowIso = new Date().toISOString();
+		// 与删除策略同事务。只更新已确认的版本，少一条也回滚整段。
+		if (input.targets && (!input.siteId || !input.targets.length))
+			throw pageSelectionChanged();
 		const whereClause = and(
 			input.siteId ? eq(sitePageRegistry.siteId, input.siteId) : undefined,
 			eq(sitePageRegistry.status, "trash"),
+			input.targets &&
+				or(
+					...input.targets.map(({ pageKey, expectedUpdatedAt }) =>
+						and(
+							eq(sitePageRegistry.pageKeyHash, hashKey(pageKey)),
+							eq(sitePageRegistry.pageKey, pageKey),
+							eq(sitePageRegistry.updatedAt, expectedUpdatedAt),
+						),
+					),
+				),
 		);
 		const rows = await this.db
 			.update(sitePageRegistry)
@@ -576,6 +596,8 @@ export class PageRegistryService {
 				deletedAt: sitePageRegistry.deletedAt,
 			});
 
+		if (input.targets && rows.length !== input.targets.length)
+			throw pageSelectionChanged();
 		return {
 			deletedCount: rows.length,
 			pages: rows,
@@ -692,12 +714,12 @@ export class PageRegistryService {
 	}
 
 	private async setPageLifecycle(
-		input: { pageKey: string; siteId?: number; siteKey?: string },
+		input: PageLifecycleTarget,
 		status: "active" | "trash" | "deleted",
 	) {
 		const nowIso = new Date().toISOString();
 		const page = await this.findPage(input);
-		await this.db
+		const [updated] = await this.db
 			.update(sitePageRegistry)
 			.set({
 				status,
@@ -705,7 +727,16 @@ export class PageRegistryService {
 				deletedAt: status === "deleted" ? nowIso : null,
 				updatedAt: nowIso,
 			})
-			.where(eq(sitePageRegistry.id, page.id));
+			.where(
+				and(
+					eq(sitePageRegistry.id, page.id),
+					input.expectedUpdatedAt
+						? eq(sitePageRegistry.updatedAt, input.expectedUpdatedAt)
+						: undefined,
+				),
+			)
+			.returning({ id: sitePageRegistry.id });
+		if (!updated) throw pageSelectionChanged();
 
 		return {
 			siteKey: input.siteKey ?? page.siteKey,

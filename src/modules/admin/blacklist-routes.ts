@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
+import { version } from "../automation/comments";
 
 import { InvalidRequestError } from "../shared/errors";
 import { AdminManagementService } from "./management-service";
@@ -32,7 +33,7 @@ export const adminBlacklistRoutes: FastifyPluginAsync = async (fastify) => {
 	);
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminBlacklistQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
@@ -50,7 +51,7 @@ export const adminBlacklistRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminBlacklistBodySchema.safeParse(request.body);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
@@ -74,8 +75,10 @@ export const adminBlacklistRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.delete("/target", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const parsed = adminBlacklistTargetBodySchema.safeParse(request.body);
+		const session = await sessionService.requireActor(request);
+		const parsed = (
+			session.automation ? agentBlacklistTarget : adminBlacklistTargetBodySchema
+		).safeParse(request.body);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
 				issues: parsed.error.issues,
@@ -98,7 +101,7 @@ export const adminBlacklistRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.delete("/:ruleId", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "blacklist.delete");
 		const parsed = adminBlacklistParamsSchema.safeParse(request.params);
 		if (!parsed.success) {
@@ -121,8 +124,9 @@ export const adminBlacklistRoutes: FastifyPluginAsync = async (fastify) => {
 		};
 	});
 	fastify.post("/:ruleId/release", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const params = adminBlacklistParamsSchema.parse(request.params);
+		const session = await sessionService.requireActor(request);
+		const params = adminBlacklistParamsSchema.safeParse(request.params);
+		if (!params.success) throw new InvalidRequestError();
 		const body = z
 			.object({
 				kind: z.enum(["revoked", "released"]),
@@ -130,16 +134,30 @@ export const adminBlacklistRoutes: FastifyPluginAsync = async (fastify) => {
 			})
 			.safeParse(request.body);
 		if (!body.success) throw new InvalidRequestError();
-		const rule = await repository.getBlacklistRule(params.ruleId);
+		const rule = await repository.getBlacklistRule(params.data.ruleId);
 		requireSiteIdAccess({
 			session,
 			siteId: rule?.siteId,
 			permission: "blacklist.delete",
 		});
 		return service.releaseBlacklist({
-			ruleId: params.ruleId,
+			ruleId: params.data.ruleId,
 			...body.data,
 			actorUserId: session.user.id,
 		});
 	});
 };
+
+const agentBlacklistTarget = adminBlacklistTargetBodySchema
+	.extend({
+		targets: z
+			.array(
+				z.strictObject({
+					id: z.number().int().positive(),
+					expectedCreatedAt: version,
+				}),
+			)
+			.min(1)
+			.max(100),
+	})
+	.strict();

@@ -125,7 +125,7 @@ export interface SecurityToolkit {
 	): Promise<void>;
 	consumeRateLimit(input: RateLimitInput): Promise<RateLimitSnapshot>;
 	peekRateLimit(input: RateLimitPeekInput): RateLimitSnapshot;
-	writeAudit(input: AuditWriteInput): Promise<void>;
+	writeAudit(input: AuditWriteInput, db?: DatabaseExecutor): Promise<void>;
 	clearExpiredState(now?: number): void;
 }
 
@@ -487,13 +487,13 @@ const securityPlugin: FastifyPluginAsync = async (fastify) => {
 		peekRateLimit({ key, rule, now }) {
 			return rateLimitStore.peek(key, rule, now);
 		},
-		async writeAudit(input) {
+		async writeAudit(input, db = fastify.db) {
 			const siteId = fastify.siteRegistry.getRegisteredSite(input.siteKey)?.id;
 			const action = input.event ?? input.action ?? "audit.logged";
 			const payload = input.payload
 				? sanitizeLogData(input.payload)
 				: undefined;
-			await fastify.db.insert(auditLogs).values({
+			await db.insert(auditLogs).values({
 				siteId,
 				actorType: input.actorType,
 				actorId: input.actorId,

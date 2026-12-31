@@ -3,6 +3,7 @@ import path from "node:path";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import type { DatabaseExecutor } from "../../db/client";
+import { version } from "../automation/comments";
 
 import { AdminRepository } from "./repository";
 import { AdminSessionService } from "./session-service";
@@ -22,6 +23,7 @@ import { RuntimeSystemSettingsService } from "../system-settings/service";
 import {
 	AdminTaskService,
 	projectSafeNotificationRun,
+	projectTaskRunForActor,
 } from "../tasks/admin-task-service";
 import { TaskRunRepository } from "../tasks/task-run-repository";
 import type { TaskRunStatus } from "../tasks/types";
@@ -91,6 +93,17 @@ const delayedDeletionParamsSchema = z.object({
 });
 const delayedDeletionCleanupBodySchema = z.object({
 	now: z.string().datetime().optional(),
+});
+const agentCleanupBody = z.strictObject({
+	targets: z
+		.array(
+			z.strictObject({
+				id: z.number().int().positive(),
+				expectedUpdatedAt: version,
+			}),
+		)
+		.min(1)
+		.max(100),
 });
 
 function readPackageVersion(): string {
@@ -189,37 +202,48 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	}
 
 	fastify.get("/status", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.read");
 		return ops.getStatus();
 	});
 
-	fastify.post("/upgrade/dry-run", async (request) => {
-		const session = await sessionService.requireSession(request);
-		requirePermission(session, "ops.upgrade");
-		return upgradeService.publicState();
-	});
+	fastify.post(
+		"/upgrade/dry-run",
+		{ config: { automationEffect: "read" } },
+		async (request) => {
+			const session = await sessionService.requireActor(request);
+			requirePermission(session, "ops.upgrade");
+			const state = await upgradeService.publicState();
+			return session.automation && state.state === "recovery_required"
+				? { state: state.state, reason: state.reason }
+				: state;
+		},
+	);
 
-	fastify.post("/update/plan", async (request) => {
-		const session = await sessionService.requireSession(request);
-		requirePermission(session, "ops.update_check");
-		return ops.getUpdatePlan();
-	});
+	fastify.post(
+		"/update/plan",
+		{ config: { automationEffect: "read" } },
+		async (request) => {
+			const session = await sessionService.requireActor(request);
+			requirePermission(session, "ops.update_check");
+			return ops.getUpdatePlan();
+		},
+	);
 
 	fastify.post("/update/check", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.update_check");
 		return ops.checkForUpdates();
 	});
 
 	fastify.get("/service-control", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.service_control");
 		return getServiceControlStatus(serviceControl);
 	});
 
 	fastify.post("/service-control/restart", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.service_control");
 		const parsed = serviceRestartBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -265,7 +289,7 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/ip-region", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.read");
 		const status = await ipMaintenance.getStatus();
 		const recentRuns = await taskRuns.listForTaskCenter({
@@ -273,16 +297,32 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 			limit: 10,
 			offset: 0,
 		});
+		const recentJobs = recentRuns.items.filter((run) =>
+			["ip_region_update", "comment_ip_refresh"].includes(run.type),
+		);
+		if (session.automation) {
+			return {
+				databases: status.databases.map((state) => ({
+					ipVersion: state.ipVersion,
+					activatedAt: state.activatedAt,
+					updatedAt: state.updatedAt,
+					lastCheckedAt: state.lastCheckedAt,
+					lastCheckStatus: state.lastCheckStatus,
+				})),
+				commentMetadata: status.commentMetadata,
+				recentJobs: recentJobs.map((run) =>
+					projectTaskRunForActor(run, session),
+				),
+			};
+		}
 		return {
 			...status,
-			recentJobs: recentRuns.items.filter((run) =>
-				["ip_region_update", "comment_ip_refresh"].includes(run.type),
-			),
+			recentJobs,
 		};
 	});
 
 	fastify.post("/ip-region/update", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ip_region_settings.update");
 		const parsed = ipRegionUpdateBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -308,7 +348,7 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/comment-ip/refresh", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "tasks.run");
 		const parsed = commentIpRefreshBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -342,7 +382,7 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/tasks", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "tasks.read");
 		const parsed = maintenanceTasksQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
@@ -355,6 +395,14 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 			siteRegistry: fastify.siteRegistry,
 			siteKey: parsed.data.siteKey,
 		});
+		if (session.automation) {
+			const { limit, offset } = parsed.data;
+			const page = await adminTasks.listRuns(session, {
+				...parsed.data,
+				status: parsed.data.status as TaskRunStatus | undefined,
+			});
+			return { ...page, limit, offset };
+		}
 		const taskRunPage = await taskRuns.listForTaskCenter({
 			siteKey: parsed.data.siteKey,
 			type: parsed.data.type,
@@ -402,7 +450,7 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/delayed-deletions", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.read");
 		const parsed = delayedDeletionsQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
@@ -410,14 +458,11 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 				issues: parsed.error.issues,
 			});
 		}
-		requireSiteAccess({
+		const site = requireSiteAccess({
 			session,
 			siteRegistry: fastify.siteRegistry,
 			siteKey: parsed.data.siteKey,
 		});
-		const site = parsed.data.siteKey
-			? await repository.getSiteByKey(parsed.data.siteKey)
-			: undefined;
 		return deletionPolicyService.listDelayedDeletions({
 			siteId: site?.id,
 			status: parsed.data.status,
@@ -427,7 +472,7 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/delayed-deletions/:deletionId/restore", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "ops.restore");
 		const parsed = delayedDeletionParamsSchema.safeParse(request.params);
 		if (!parsed.success) {
@@ -483,16 +528,22 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/delayed-deletions/cleanup", async (request) => {
-		const session = await sessionService.requireSession(request);
-		requirePermission(session, "tasks.run");
-		const parsed = delayedDeletionCleanupBodySchema.safeParse(request.body);
+		const session = await sessionService.requireActor(request);
+		requireSiteIdAccess({ session, permission: "tasks.run" });
+		const parsed = (
+			session.automation ? agentCleanupBody : delayedDeletionCleanupBodySchema
+		).safeParse(request.body);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
 				issues: parsed.error.issues,
 			});
 		}
 		const result = await deletionPolicyService.runDueHardDeletes({
-			now: parsed.data.now ? new Date(parsed.data.now) : undefined,
+			now:
+				"now" in parsed.data && parsed.data.now
+					? new Date(parsed.data.now)
+					: undefined,
+			targets: "targets" in parsed.data ? parsed.data.targets : undefined,
 			hardDelete: hardDeleteDelayedRecord,
 		});
 		await fastify.security.writeAudit({
@@ -508,7 +559,7 @@ export const adminOpsRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/tasks/page-title-refresh", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = pageTitleRefreshTaskBodySchema.safeParse(request.body);
 		if (!parsed.success) {
 			throw new InvalidRequestError({

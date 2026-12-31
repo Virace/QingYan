@@ -1,5 +1,6 @@
 import {
 	createContext,
+	type ReactNode,
 	useCallback,
 	useContext,
 	useRef,
@@ -9,7 +10,7 @@ import { AlertDialog, Button, Flex } from "@radix-ui/themes";
 
 type ConfirmOptions = {
 	title: string;
-	description: string;
+	description: ReactNode;
 	confirmText?: string;
 	cancelText?: string;
 	destructive?: boolean;

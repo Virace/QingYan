@@ -66,7 +66,9 @@ export class AdminUsersRepository {
 		const [user] = await this.db
 			.select()
 			.from(adminUsers)
-			.where(eq(adminUsers.username, username))
+			.where(
+				and(eq(adminUsers.isAgent, false), eq(adminUsers.username, username)),
+			)
 			.limit(1);
 		return user;
 	}
@@ -75,7 +77,7 @@ export class AdminUsersRepository {
 		const [user] = await this.db
 			.select()
 			.from(adminUsers)
-			.where(eq(adminUsers.email, email))
+			.where(and(eq(adminUsers.isAgent, false), eq(adminUsers.email, email)))
 			.limit(1);
 		return user;
 	}
@@ -84,7 +86,7 @@ export class AdminUsersRepository {
 		const [user] = await this.db
 			.select()
 			.from(adminUsers)
-			.where(eq(adminUsers.id, userId))
+			.where(and(eq(adminUsers.isAgent, false), eq(adminUsers.id, userId)))
 			.limit(1);
 		return user;
 	}
@@ -93,7 +95,7 @@ export class AdminUsersRepository {
 		await this.db
 			.select({ id: adminUsers.id })
 			.from(adminUsers)
-			.where(eq(adminUsers.id, userId))
+			.where(and(eq(adminUsers.isAgent, false), eq(adminUsers.id, userId)))
 			.for("no key update");
 	}
 
@@ -122,10 +124,7 @@ export class AdminUsersRepository {
 					)`,
 				)
 			: undefined;
-		const where =
-			searchFilter && siteFilter
-				? and(searchFilter, siteFilter)
-				: (searchFilter ?? siteFilter);
+		const where = and(eq(adminUsers.isAgent, false), searchFilter, siteFilter);
 		return this.db
 			.select({
 				id: adminUsers.id,
@@ -205,7 +204,9 @@ export class AdminUsersRepository {
 					input.status === "deleted" ? new Date().toISOString() : undefined,
 				updatedAt: new Date().toISOString(),
 			})
-			.where(eq(adminUsers.id, input.userId));
+			.where(
+				and(eq(adminUsers.isAgent, false), eq(adminUsers.id, input.userId)),
+			);
 		return this.getUserById(input.userId);
 	}
 
@@ -222,7 +223,9 @@ export class AdminUsersRepository {
 				passwordRotatedAt: new Date().toISOString(),
 				updatedAt: new Date().toISOString(),
 			})
-			.where(eq(adminUsers.id, input.userId));
+			.where(
+				and(eq(adminUsers.isAgent, false), eq(adminUsers.id, input.userId)),
+			);
 		return this.getUserById(input.userId);
 	}
 
@@ -233,7 +236,7 @@ export class AdminUsersRepository {
 				lastLoginAt: new Date().toISOString(),
 				updatedAt: new Date().toISOString(),
 			})
-			.where(eq(adminUsers.id, userId));
+			.where(and(eq(adminUsers.isAgent, false), eq(adminUsers.id, userId)));
 	}
 
 	public async createInitialAdmin(input: {
@@ -270,7 +273,9 @@ export class AdminUsersRepository {
 				isInitialAdmin: true,
 				updatedAt: new Date().toISOString(),
 			})
-			.where(eq(adminUsers.id, input.userId));
+			.where(
+				and(eq(adminUsers.isAgent, false), eq(adminUsers.id, input.userId)),
+			);
 		return this.getUserById(input.userId);
 	}
 
@@ -353,6 +358,7 @@ export class AdminUsersRepository {
 			.where(
 				and(
 					ne(adminUsers.id, userId),
+					eq(adminUsers.isAgent, false),
 					eq(adminUsers.status, "active"),
 					eq(adminGroups.key, "admin"),
 				),

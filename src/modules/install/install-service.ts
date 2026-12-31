@@ -14,6 +14,7 @@ import { createDatabaseClients } from "../../db/client";
 import { applyDatabaseMigrations } from "../../db/migrations";
 import { siteSettings } from "../../db/schema";
 import { AdminIdentityService } from "../admin/admin-identity-service";
+import { AGENT_USERNAME, ensureAgentIdentity } from "../automation/identity";
 import { createAdminConsolePath } from "../admin/bootstrap-utils";
 import {
 	createInitialAdminPassword,
@@ -138,7 +139,14 @@ export const installApplySchema = z.object({
 	database: configSchema.shape.database,
 	admin: z.object({
 		consolePath: z.string().min(1).optional(),
-		username: z.string().min(1).optional(),
+		username: z
+			.string()
+			.min(1)
+			.refine(
+				(name) => name !== AGENT_USERNAME,
+				"用户名 assistant 已由助手保留，请使用其他用户名。",
+			)
+			.optional(),
 		password: z.string().min(8).optional(),
 		session: z
 			.object({
@@ -759,6 +767,7 @@ async function seedDatabase(input: {
 				tx,
 				input.site,
 			);
+			await ensureAgentIdentity(tx);
 			if (input.siteSettings) {
 				await tx
 					.update(siteSettings)
@@ -862,6 +871,10 @@ export async function buildInstallPlan(input: {
 			url: "[redacted]",
 			seeds: [
 				"admin_bootstrap_state",
+				"admin_users",
+				"admin_groups",
+				"admin_user_groups",
+				"admin_user_site_access",
 				"sites",
 				"site_settings",
 				"system_settings",

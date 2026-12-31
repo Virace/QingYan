@@ -5,7 +5,7 @@ info:
   description: |
     QingYan 是一个面向内容站点的第一方评论后端。
 
-    当前规格覆盖公开评论、页面点赞、验证码、需要独立授权的自动化读评与回复，以及 Web Upgrade Mode 最小接口。
+    当前规格覆盖公开评论、页面点赞、验证码、独立授权的自动化接口，以及 Web Upgrade Mode 最小接口。
 
     普通公开请求的页面身份由已允许 `Referer` 的 URL pathname 派生：保留前导 `/`、尾 `/`、大小写和重复斜杠，丢弃 query/hash。请求体或 query 中的 `pageKey` / `pageUrl` 只作为 dev/mock 兼容字段，不作为生产公开运行时身份来源。启用页面来源权威模式后，未登记页面默认返回 inactive payload；配置为 forbidden 或开启 emergency lockdown 时返回 `PAGE_NOT_REGISTERED`，且不会创建 visitor、pending page candidate、PV、captcha 或页面反馈写入。
 
@@ -21,7 +21,11 @@ tags:
   - name: System
   - name: Comments
   - name: Automation
-    description: 仅供站长的服务端程序通过 HTTPS 调用。令牌由 qyctl 签发，绑定单个站点和后台账号。
+    description: 供受信执行端通过 HTTPS 调用。站长在后台 Agent 页或通过 qyctl 签发限时令牌。精简接口只返回读评和回复所需的字段。
+  - name: Agent Management
+    description: |
+      独立 Bearer 入口，按助手当前角色、令牌范围、实际对象和任务所有者授权。与后台对应业务共用校验，输入输出细节见 docs/admin-console-api.md，差异见 docs/automation.md。登录、个人资料和颁发凭据不在此入口。
+      x-effect 表明读写效果。写入前应在当前会话取得具体同意，持令牌直接调用时服务端无法验证这一点。只读令牌不能调用写操作。错误码 401 表示凭据失效，403 表示越权，409 表示目标变化或状态冲突。
   - name: Notifications
   - name: Captcha
   - name: Page Feedback
@@ -39,6 +43,45 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthzResponse'
+  /api/automation/me:
+    get:
+      tags: [Automation]
+      operationId: getAutomationIdentity
+      summary: 核对助手、当前令牌及有效站点
+      security: [{ AutomationBearer: [] }]
+      responses:
+        '200':
+          description: 只读令牌只列读权限。具体操作还受资源归属和业务状态限制。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [username, displayName, groupKey, groupName, token, sites, permissions]
+                properties:
+                  username: { type: string, const: assistant }
+                  displayName: { type: string }
+                  groupKey: { type: string, enum: [site_moderator, site_admin, admin] }
+                  groupName: { type: string }
+                  token:
+                    type: object
+                    required: [id, name, expiresAt, readOnly, scope]
+                    properties:
+                      id: { type: string, format: uuid }
+                      name: { type: string }
+                      expiresAt: { type: string, format: date-time }
+                      readOnly: { type: boolean }
+                      scope: { type: string, enum: [site, instance] }
+                  sites:
+                    type: array
+                    items:
+                      type: object
+                      required: [siteKey, name]
+                      properties:
+                        siteKey: { type: string }
+                        name: { type: string }
+                  permissions: { type: array, items: { type: string } }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
   /api/automation/comments:
     get:
       tags: [Automation]
@@ -47,6 +90,7 @@ paths:
       security:
         - AutomationBearer: []
       parameters:
+        - $ref: '#/components/parameters/AutomationSite'
         - name: status
           in: query
           schema: { type: string, enum: [approved, pending], default: approved }
@@ -87,6 +131,7 @@ paths:
         - AutomationBearer: []
       parameters:
         - $ref: '#/components/parameters/AutomationCommentId'
+        - $ref: '#/components/parameters/AutomationSite'
       responses:
         '200':
           description: 当前留言及由远到近排列的父评论
@@ -118,11 +163,12 @@ paths:
     post:
       tags: [Automation]
       operationId: replyToAutomationComment
-      summary: 以令牌绑定的后台账号公开回复一条仍可回复的访客留言
+      summary: 以助手身份公开回复一条仍可回复的访客留言
       security:
         - AutomationBearer: []
       parameters:
         - $ref: '#/components/parameters/AutomationCommentId'
+        - $ref: '#/components/parameters/AutomationSite'
         - name: Idempotency-Key
           in: header
           required: true
@@ -169,6 +215,977 @@ paths:
         '404': { $ref: '#/components/responses/Error404' }
         '409': { $ref: '#/components/responses/Error409' }
         '429': { $ref: '#/components/responses/Error429' }
+  /api/automation/manage/overview:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetOverview
+      summary: 查看授权范围内的概览统计
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/status:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetOpsStatus
+      summary: 查看运维状态
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/service-control:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetOpsServiceControl
+      summary: 查看服务控制状态
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/service-control/restart:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsServiceControlRestart
+      summary: 请求重启服务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/upgrade/dry-run:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsUpgradeDryRun
+      summary: 预览数据库升级
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/update/plan:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsUpdatePlan
+      summary: 预览更新计划
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/update/check:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsUpdateCheck
+      summary: 检查远端更新
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/ip-region:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetOpsIpRegion
+      summary: 查看 IP 库状态
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/ip-region/update:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsIpRegionUpdate
+      summary: 请求更新 IP 库
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/comment-ip/refresh:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsCommentIpRefresh
+      summary: 请求刷新评论 IP 元数据
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/tasks:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetOpsTasks
+      summary: 按权限查看维护任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/tasks/page-title-refresh:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsTasksPageTitleRefresh
+      summary: 请求刷新页面标题
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/delayed-deletions:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetOpsDelayedDeletions
+      summary: 查看延迟删除记录
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: status, in: query, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/delayed-deletions/cleanup:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsDelayedDeletionsCleanup
+      summary: 仅清理明确指定且已到期的延迟删除记录
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentCleanup' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/ops/delayed-deletions/{deletionId}/restore:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostOpsDelayedDeletionsDeletionIdRestore
+      summary: 恢复延迟删除的资源
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: deletionId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/definitions:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksDefinitions
+      summary: 列出可用任务类型
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/deleted-snapshots:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksDeletedSnapshots
+      summary: 查看已删除的任务快照（需初始管理员）
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/deleted-snapshots/{id}:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksDeletedSnapshotsId
+      summary: 查看单项已删除的任务快照（需初始管理员）
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/scheduled:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksScheduled
+      summary: 查询计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksScheduled
+      summary: 创建计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '201': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/scheduled/{id}:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksScheduledId
+      summary: 查看计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchTasksScheduledId
+      summary: 更新计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    delete:
+      tags: [Agent Management]
+      operationId: agentDeleteTasksScheduledId
+      summary: 删除计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/scheduled/{id}/run:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksScheduledIdRun
+      summary: 运行一次计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '201': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/scheduled/{id}/enable:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksScheduledIdEnable
+      summary: 启用计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/scheduled/{id}/disable:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksScheduledIdDisable
+      summary: 停用计划任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/scheduled/{id}/transfer-owner:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksScheduledIdTransferOwner
+      summary: 转移任务所有者
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/audit:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksAudit
+      summary: 查看任务审计
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/owners/reconcile:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksOwnersReconcile
+      summary: 核对任务所有者状态
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/runs:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksRuns
+      summary: 查询运行记录
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/runs/{id}:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksRunsId
+      summary: 查看运行详情
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/runs/{id}/events:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksRunsIdEvents
+      summary: 查看可见任务事件
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/runs/{id}/logs:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetTasksRunsIdLogs
+      summary: 查看脱敏运行日志
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/runs/{id}/cancel:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksRunsIdCancel
+      summary: 取消运行
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/tasks/runs/{id}/retry:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostTasksRunsIdRetry
+      summary: 重试任务
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetComments
+      summary: 筛选管理端评论
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: commentId, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string } }
+        - { name: pageKey, in: query, schema: { type: string } }
+        - { name: search, in: query, schema: { type: string } }
+        - { name: statusGroup, in: query, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/bulk-update:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostCommentsBulkUpdate
+      summary: 按版本批量更新同站评论
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentBulkPatch' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/bulk-trash:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostCommentsBulkTrash
+      summary: 按版本将同站评论移入回收站
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentBatch' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/trash/clear:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostCommentsTrashClear
+      summary: 仅永久删除清单内同站的回收站评论
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentTrash' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/metadata/refresh:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostCommentsMetadataRefresh
+      summary: 刷新所选评论元数据
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentBatch' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/{commentId}:
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchCommentsCommentId
+      summary: 更新指定版本的评论
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentPatch' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    delete:
+      tags: [Agent Management]
+      operationId: agentDeleteCommentsCommentId
+      summary: 永久删除回收站中的指定评论
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentVersion' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/{commentId}/email-delivery-status:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetCommentsCommentIdEmailDeliveryStatus
+      summary: 查看评论邮件投递状态
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/{commentId}/reply:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostCommentsCommentIdReply
+      summary: 以助手身份回复并返回管理端评论
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { type: string, minLength: 1 } }
+        - { name: Idempotency-Key, in: header, required: true, schema: { type: string, pattern: '^[!-~]{1,128}$' } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentReply' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/comments/{commentId}/metadata/refresh:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostCommentsCommentIdMetadataRefresh
+      summary: 刷新指定评论的元数据
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: commentId, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentVersion' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/commenters:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetCommenters
+      summary: 查询评论者
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/pages:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetPages
+      summary: 查询页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: status, in: query, schema: { type: string } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/pages/trash/clear:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPagesTrashClear
+      summary: 仅清理清单内的回收站页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentPages' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/pages/{pageKey}/trash:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPagesPageKeyTrash
+      summary: 将页面移入回收站
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: pageKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentPage' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/pages/{pageKey}/title/refresh:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPagesPageKeyTitleRefresh
+      summary: 刷新页面标题
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: pageKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/pages/{pageKey}/restore:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPagesPageKeyRestore
+      summary: 从回收站恢复页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: pageKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentPage' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/pages/{pageKey}/delete:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPagesPageKeyDelete
+      summary: 按站点删除策略删除页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: pageKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentPage' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/page-registry/pending:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetPageRegistryPending
+      summary: 查看待登记页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/page-registry/pending/approve:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPageRegistryPendingApprove
+      summary: 批准登记页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/page-registry/pending/reject:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPageRegistryPendingReject
+      summary: 拒绝登记页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/page-registry/pending/ignore:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostPageRegistryPendingIgnore
+      summary: 忽略待登记页面
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/visitors:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetVisitors
+      summary: 查询访客
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/blacklist:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetBlacklist
+      summary: 查看黑名单
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    post:
+      tags: [Agent Management]
+      operationId: agentPostBlacklist
+      summary: 添加黑名单规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/blacklist/target:
+    delete:
+      tags: [Agent Management]
+      operationId: agentDeleteBlacklistTarget
+      summary: 解除指定目标的已选规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/AgentBlacklist' } } } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/blacklist/{ruleId}:
+    delete:
+      tags: [Agent Management]
+      operationId: agentDeleteBlacklistRuleId
+      summary: 解除单条黑名单规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: ruleId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/blacklist/{ruleId}/release:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostBlacklistRuleIdRelease
+      summary: 释放处罚
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: ruleId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/waf:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetWaf
+      summary: 查看防护规则同步状态
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: siteKey, in: query, required: true, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/waf/{id}/retry:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostWafIdRetry
+      summary: 重试防护规则同步
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/waf/{id}/resume:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostWafIdResume
+      summary: 恢复防护规则同步
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/waf/{id}/release:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostWafIdRelease
+      summary: 解除防护规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/allowlist:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetAllowlist
+      summary: 查看白名单
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    post:
+      tags: [Agent Management]
+      operationId: agentPostAllowlist
+      summary: 添加白名单规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/allowlist/{ruleId}:
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchAllowlistRuleId
+      summary: 编辑白名单规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: ruleId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    delete:
+      tags: [Agent Management]
+      operationId: agentDeleteAllowlistRuleId
+      summary: 删除白名单规则
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: ruleId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/sites:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetSites
+      summary: 列出授权范围内的站点
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    post:
+      tags: [Agent Management]
+      operationId: agentPostSites
+      summary: 新建站点
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/sites/{siteKey}:
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchSitesSiteKey
+      summary: 更新站点名称或来源
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/sites/{siteKey}/settings:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetSitesSiteKeySettings
+      summary: 读取站点设置
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    put:
+      tags: [Agent Management]
+      operationId: agentPutSitesSiteKeySettings
+      summary: 保存站点设置
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/sites/{siteKey}/notification-diagnostics:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetSitesSiteKeyNotificationDiagnostics
+      summary: 诊断站点通知
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/sites/{siteKey}/notification-chain-tests:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostSitesSiteKeyNotificationChainTests
+      summary: 启动通知链路测试
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/sites/{siteKey}/notification-chain-tests/{runId}:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetSitesSiteKeyNotificationChainTestsRunId
+      summary: 查询并在必要时清理通知链路测试
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+        - { name: runId, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/settings/{siteKey}/email-policy/preview:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostSettingsSiteKeyEmailPolicyPreview
+      summary: 预览邮箱策略
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/settings/{siteKey}/sections/{section}:
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchSettingsSiteKeySectionsSection
+      summary: 保存站点设置分区
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: siteKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+        - { name: section, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/system-settings:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetSystemSettings
+      summary: 读取脱敏系统设置
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    put:
+      tags: [Agent Management]
+      operationId: agentPutSystemSettings
+      summary: 保存系统设置
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/system-settings/sections/{section}:
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchSystemSettingsSectionsSection
+      summary: 保存系统设置分区
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: section, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/system-settings/notifications/channel-test:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostSystemSettingsNotificationsChannelTest
+      summary: 发送通道测试
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/system-settings/mail/test:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostSystemSettingsMailTest
+      summary: 发送测试邮件
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/notification-templates:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetNotificationTemplates
+      summary: 查询通知模板
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/notification-templates/{templateKey}:
+    put:
+      tags: [Agent Management]
+      operationId: agentPutNotificationTemplatesTemplateKey
+      summary: 更新通知模板
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: templateKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/notification-templates/{templateKey}/preview:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostNotificationTemplatesTemplateKeyPreview
+      summary: 预览通知模板
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { name: templateKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/notification-templates/{templateKey}/restore-default:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostNotificationTemplatesTemplateKeyRestoreDefault
+      summary: 恢复默认通知模板
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: templateKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/notification-templates/{templateKey}/test-send:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostNotificationTemplatesTemplateKeyTestSend
+      summary: 发送模板测试消息
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: templateKey, in: path, required: true, schema: { type: string, minLength: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/users:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetUsers
+      summary: 查询人类用户
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      parameters:
+        - { $ref: '#/components/parameters/AgentSiteFilter' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    post:
+      tags: [Agent Management]
+      operationId: agentPostUsers
+      summary: 创建人类用户
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/users/{userId}:
+    patch:
+      tags: [Agent Management]
+      operationId: agentPatchUsersUserId
+      summary: 编辑人类用户
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+    delete:
+      tags: [Agent Management]
+      operationId: agentDeleteUsersUserId
+      summary: 删除人类用户
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/users/{userId}/reset-password:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostUsersUserIdResetPassword
+      summary: 重置用户密码
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/users/{userId}/revoke-sessions:
+    post:
+      tags: [Agent Management]
+      operationId: agentPostUsersUserIdRevokeSessions
+      summary: 撤销用户会话
+      security: [{ AutomationBearer: [] }]
+      x-effect: write
+      parameters:
+        - { name: userId, in: path, required: true, schema: { type: integer, minimum: 1 } }
+      requestBody: { $ref: '#/components/requestBodies/AgentBusinessInput' }
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
+  /api/automation/manage/groups:
+    get:
+      tags: [Agent Management]
+      operationId: agentGetGroups
+      summary: 查询用户组
+      security: [{ AutomationBearer: [] }]
+      x-effect: read
+      responses: { '200': { $ref: '#/components/responses/AgentBusinessResult' }, default: { $ref: '#/components/responses/AgentBusinessError' } }
   /api/comments/bootstrap:
     get:
       tags: [Comments]
@@ -491,8 +1508,18 @@ components:
     AutomationBearer:
       type: http
       scheme: bearer
-      description: 只用于 /api/automation/*。默认可读留言，发布回复还需签发时明确授予 comments.reply。
+      description: 只用于 /api/automation/*。默认只读，默认 30 天。可写令牌按当前组和站点授权生效，只有管理员可以另行签发整个实例的令牌。
   parameters:
+    AgentSiteFilter:
+      name: siteKey
+      in: query
+      description: 按站点筛选。单站令牌调用需要站点校验的集合接口时必须指定已授权站点。
+      schema: { type: string, minLength: 1 }
+    AutomationSite:
+      name: siteKey
+      in: query
+      description: 全实例令牌必填。单站令牌可省略，如提供必须与授权一致。
+      schema: { type: string, minLength: 1 }
     AutomationCommentId:
       name: id
       in: path
@@ -586,7 +1613,23 @@ components:
       schema:
         type: string
         minLength: 1
+  requestBodies:
+    AgentBusinessInput:
+      description: 按 docs/admin-console-api.md 中同名业务操作的请求体提交。字段及必填条件沿用后台业务校验。
+      content:
+        application/json:
+          schema: { type: object }
   responses:
+    AgentBusinessResult:
+      description: 对应业务操作成功。管理接口返回授权范围内的业务结果。通知和任务等敏感字段按 docs/automation.md 脱敏。
+      content:
+        application/json:
+          schema: {}
+    AgentBusinessError:
+      description: 校验、授权、业务状态或服务错误。版本冲突需回读并重新核对目标。
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorResponse' }
     Error400:
       description: 请求参数无效或当前操作不满足前置条件
       content:
@@ -630,6 +1673,138 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
   schemas:
+    AgentTimestamp:
+      type: string
+      format: date-time
+      description: 原样使用查询返回的时间戳，保留小数位。
+      pattern: '\.(?:\d{3}|\d{6})Z$'
+    AgentVersion:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt]
+      properties:
+        expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+    AgentReply:
+      type: object
+      additionalProperties: false
+      required: [expectedUpdatedAt, content]
+      properties:
+        expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+        content:
+          type: object
+          additionalProperties: false
+          required: [raw]
+          properties:
+            raw: { type: string, minLength: 1, maxLength: 10000 }
+    AgentCommentFields:
+      type: object
+      minProperties: 1
+      properties:
+        status: { type: string, enum: [pending, approved, spam, trash] }
+        isPinned: { type: boolean }
+        isFolded: { type: boolean }
+        contentRaw: { type: string, minLength: 1 }
+    AgentPatch:
+      allOf:
+        - $ref: '#/components/schemas/AgentCommentFields'
+      type: object
+      minProperties: 2
+      required: [expectedUpdatedAt]
+      properties:
+        expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+      unevaluatedProperties: false
+    AgentTargets:
+      type: array
+      minItems: 1
+      maxItems: 100
+      description: 同站评论，ID 不重复。目标或版本不符会停止整段。
+      items:
+        type: object
+        additionalProperties: false
+        required: [id, expectedUpdatedAt]
+        properties:
+          id: { type: string, minLength: 1, maxLength: 256 }
+          expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+    AgentBatch:
+      type: object
+      additionalProperties: false
+      required: [targets]
+      properties:
+        targets: { $ref: '#/components/schemas/AgentTargets' }
+    AgentBulkPatch:
+      type: object
+      additionalProperties: false
+      required: [targets, patch]
+      properties:
+        targets: { $ref: '#/components/schemas/AgentTargets' }
+        patch: { $ref: '#/components/schemas/AgentCommentFields', unevaluatedProperties: false }
+    AgentTrash:
+      type: object
+      additionalProperties: false
+      required: [siteKey, targets]
+      properties:
+        siteKey: { type: string, minLength: 1 }
+        targets: { $ref: '#/components/schemas/AgentTargets' }
+    AgentPage:
+      type: object
+      additionalProperties: false
+      required: [siteKey, expectedUpdatedAt]
+      properties:
+        siteKey: { type: string, minLength: 1 }
+        expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+    AgentPages:
+      type: object
+      additionalProperties: false
+      required: [siteKey, targets]
+      properties:
+        siteKey: { type: string, minLength: 1 }
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [pageKey, expectedUpdatedAt]
+            properties:
+              pageKey: { type: string, minLength: 1 }
+              expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+    AgentCleanup:
+      type: object
+      additionalProperties: false
+      required: [targets]
+      properties:
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, expectedUpdatedAt]
+            properties:
+              id: { type: integer, minimum: 1 }
+              expectedUpdatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
+    AgentBlacklist:
+      type: object
+      additionalProperties: false
+      required: [targetType, targetValue, targets]
+      properties:
+        siteKey: { type: string, minLength: 1 }
+        targetType: { type: string, enum: [ip, email, visitor] }
+        matchMode: { type: string, enum: [exact, cidr, wildcard], default: exact }
+        targetValue: { type: string, minLength: 1 }
+        targets:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, expectedCreatedAt]
+            properties:
+              id: { type: integer, minimum: 1 }
+              expectedCreatedAt: { $ref: '#/components/schemas/AgentTimestamp' }
     AutomationDialogue:
       type: object
       required: [id, parentId, authorIdentity, authorName, content]

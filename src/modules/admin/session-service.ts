@@ -2,6 +2,7 @@ import type { FastifyRequest } from "fastify";
 
 import type { AppConfig } from "../../config/types";
 import type { SecurityToolkit } from "../../plugins/security";
+import { AGENT_USERNAME } from "../automation/identity";
 import { defaultSystemSettings } from "../system-settings/definitions";
 import {
 	createSystemSettingsDefaults,
@@ -27,7 +28,7 @@ import {
 	hashSessionToken,
 } from "./session-utils";
 
-export interface AuthenticatedAdminSession {
+export interface AuthenticatedAdminSession extends AdminActor {
 	id: string;
 	userId: number | null;
 	tokenHash: string;
@@ -41,6 +42,15 @@ export interface AuthenticatedAdminSession {
 	revocationReason: string | null;
 	lastSeenAt: string;
 	createdAt: string;
+}
+
+// 业务层只依赖调用者及其有效授权，令牌调用不生成浏览器会话。
+export interface AdminActor {
+	automation?: {
+		tokenId: string;
+		siteId: number | null;
+		readOnly: boolean;
+	};
 	user: {
 		id: number;
 		username: string;
@@ -134,7 +144,11 @@ export class AdminSessionService {
 			: await this.usersRepository.getUserByUsername(
 					this.adminBootstrap.username,
 				);
-		if (!user) {
+		if (
+			!user ||
+			user.isAgent ||
+			this.adminBootstrap.username === AGENT_USERNAME
+		) {
 			throw new AppError(401, "ADMIN_AUTH_REQUIRED", "需要管理员登录。");
 		}
 		await this.repository.createAdminSession({
@@ -326,7 +340,9 @@ export class AdminSessionService {
 				: await this.usersRepository.getUserByUsername(input.username);
 		const isValid =
 			Boolean(user) &&
+			input.username !== AGENT_USERNAME &&
 			user?.status === "active" &&
+			!user.isAgent &&
 			!user.deletedAt &&
 			(development
 				? input.username === this.adminBootstrap.username &&
@@ -397,10 +413,20 @@ export class AdminSessionService {
 		};
 	}
 
+	public async requireActor(request: FastifyRequest): Promise<AdminActor> {
+		return request.automationActor ?? this.requireSession(request);
+	}
+
 	public async requireSession(
 		request: FastifyRequest,
 		options: { allowPasswordChangeRequired?: boolean } = {},
 	) {
+		if (
+			request.automationActor ||
+			/^Bearer\s+qy_at_/i.test(request.headers.authorization ?? "")
+		) {
+			throw new AppError(401, "ADMIN_AUTH_REQUIRED", "需要管理员登录。");
+		}
 		const sessionCookie = request.cookies[this.getSessionCookieName()];
 		if (!sessionCookie) {
 			throw new AppError(401, "ADMIN_AUTH_REQUIRED", "需要管理员登录。");
@@ -430,7 +456,7 @@ export class AdminSessionService {
 			throw new AppError(401, "ADMIN_AUTH_REQUIRED", "需要管理员登录。");
 		}
 		const user = await this.usersRepository.getUserById(session.userId);
-		if (user?.status !== "active" || user.deletedAt) {
+		if (user?.status !== "active" || user.deletedAt || user.isAgent) {
 			throw new AppError(401, "ADMIN_USER_DISABLED", "后台用户不可用。");
 		}
 		const group = await this.usersRepository.getUserGroup(user.id);

@@ -35,7 +35,7 @@ export const adminPageRegistryRoutes: FastifyPluginAsync = async (fastify) => {
 	}
 
 	fastify.get("/pending", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = parseOrThrow(
 			adminPendingPagesQuerySchema.safeParse(request.query),
 		);
@@ -58,7 +58,7 @@ export const adminPageRegistryRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/pending/approve", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = parseOrThrow(
 			adminPendingPageApproveBodySchema.safeParse(request.body),
 		);
@@ -85,7 +85,7 @@ export const adminPageRegistryRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/pending/reject", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = parseOrThrow(
 			adminPendingPageDecisionBodySchema.safeParse(request.body),
 		);
@@ -102,7 +102,7 @@ export const adminPageRegistryRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/pending/ignore", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = parseOrThrow(
 			adminPendingPageDecisionBodySchema.safeParse(request.body),
 		);

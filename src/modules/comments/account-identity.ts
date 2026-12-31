@@ -9,6 +9,22 @@ import {
 import { isAdminGroupKey, permissionsForGroup } from "../admin/permissions";
 import { AppError } from "../shared/errors";
 
+export type StaffCommentProfile = Pick<
+	typeof adminUsers.$inferSelect,
+	"displayName" | "email" | "website" | "avatarUrl" | "isAgent" | "agentBadge"
+>;
+
+export function staffCommentProfile(user?: StaffCommentProfile | null) {
+	return {
+		staffUserDisplayName: user?.displayName ?? null,
+		staffUserEmail: user?.isAgent ? null : (user?.email ?? null),
+		staffUserWebsite: user?.website ?? null,
+		staffUserAvatarUrl: user?.avatarUrl ?? null,
+		staffUserIsAgent: user?.isAgent ?? false,
+		staffUserAgentBadge: user?.agentBadge ?? null,
+	};
+}
+
 export async function requireCommentAccount(
 	db: DatabaseExecutor,
 	userId: number,

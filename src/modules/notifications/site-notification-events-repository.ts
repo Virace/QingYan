@@ -141,7 +141,12 @@ export class SiteNotificationEventsRepository {
 				adminUsers,
 				eq(adminUsers.id, siteNotificationEventRecipients.userId),
 			)
-			.where(eq(siteNotificationEventRecipients.siteId, siteId))
+			.where(
+				and(
+					eq(adminUsers.isAgent, false),
+					eq(siteNotificationEventRecipients.siteId, siteId),
+				),
+			)
 			.orderBy(adminUsers.username);
 		const channelRows = await this.db
 			.select({
@@ -329,6 +334,7 @@ export class SiteNotificationEventsRepository {
 					eq(siteNotificationEventRecipients.siteId, input.siteId),
 					eq(siteNotificationEventRecipients.eventType, input.eventType),
 					eq(adminUsers.status, "active"),
+					eq(adminUsers.isAgent, false),
 					isNull(adminUsers.deletedAt),
 					or(eq(adminGroups.key, "admin"), isNotNull(adminUserSiteAccess.id)),
 				),

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { AppRuntimeOptions } from "../../config/runtime-options";
 import type { AppConfig } from "../../config/types";
@@ -55,7 +55,9 @@ export async function resolveAdminBootstrap(
 			adminUsers,
 			eq(adminUsers.id, adminBootstrapState.initialAdminUserId),
 		)
-		.where(eq(adminBootstrapState.id, 1))
+		.where(
+			and(eq(adminBootstrapState.id, 1), eq(adminUsers.isInitialAdmin, true)),
+		)
 		.limit(1);
 	if (existing)
 		return applyDevAdminCredentials(

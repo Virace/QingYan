@@ -2,11 +2,11 @@ import type { FastifyRequest } from "fastify";
 
 import type { SiteRegistry } from "../shared/site-registry";
 import { AppError, ResourceNotFoundError } from "../shared/errors";
-import type { AuthenticatedAdminSession } from "./session-service";
+import type { AdminActor } from "./session-service";
 import type { AdminPermission } from "./permissions";
 
 export function requirePermission(
-	session: AuthenticatedAdminSession,
+	session: AdminActor,
 	permission: AdminPermission,
 ) {
 	if (!session.permissions.includes(permission)) {
@@ -17,7 +17,7 @@ export function requirePermission(
 }
 
 export function requireSiteAccess(input: {
-	session: AuthenticatedAdminSession;
+	session: AdminActor;
 	siteRegistry: SiteRegistry;
 	siteKey?: string;
 	permission?: AdminPermission;
@@ -46,7 +46,7 @@ export function requireSiteAccess(input: {
 }
 
 export function requireSiteIdAccess(input: {
-	session: AuthenticatedAdminSession;
+	session: AdminActor;
 	siteId?: number | null;
 	permission?: AdminPermission;
 }) {
@@ -61,7 +61,7 @@ export function requireSiteIdAccess(input: {
 	}
 }
 
-export function requireInitialAdmin(session: AuthenticatedAdminSession) {
+export function requireInitialAdmin(session: AdminActor) {
 	if (!session.isInitialAdmin) {
 		throw new AppError(
 			403,
@@ -72,7 +72,7 @@ export function requireInitialAdmin(session: AuthenticatedAdminSession) {
 }
 
 export function requireCanTargetUser(input: {
-	session: AuthenticatedAdminSession;
+	session: AdminActor;
 	target: {
 		id: number;
 		groupKey: string;
@@ -96,7 +96,7 @@ export function requireCanTargetUser(input: {
 
 export async function requireAdminRequest(input: {
 	request: FastifyRequest;
-	session: AuthenticatedAdminSession;
+	session: AdminActor;
 	permission: AdminPermission;
 }) {
 	requirePermission(input.session, input.permission);

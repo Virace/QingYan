@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import {
 	bigint,
 	boolean,
+	check,
 	index,
 	pgTable,
 	uniqueIndex,
@@ -24,6 +25,9 @@ export const adminUsers = pgTable(
 		avatarUrl: text("avatar_url"),
 		status: text("status").notNull().default("active"),
 		isInitialAdmin: boolean("is_initial_admin").notNull().default(false),
+		isAgent: boolean("is_agent").notNull().default(false),
+		agentEmail: text("agent_email"),
+		agentBadge: text("agent_badge"),
 		passwordChangeRequired: boolean("password_change_required")
 			.notNull()
 			.default(false),
@@ -41,6 +45,18 @@ export const adminUsers = pgTable(
 	(table) => [
 		uniqueIndex("admin_users_username_idx").on(table.username),
 		uniqueIndex("admin_users_email_idx").on(table.email),
+		uniqueIndex("admin_users_single_agent_idx")
+			.on(table.isAgent)
+			.where(sql`${table.isAgent}`),
+		check(
+			"admin_users_agent_identity_check",
+			sql`(NOT ${table.isAgent} AND ${table.username} <> 'assistant' AND ${table.email} <> 'system:assistant') OR (
+				${table.isAgent} AND ${table.username} = 'assistant' AND ${table.email} = 'system:assistant'
+				AND ${table.passwordHash} = 'system:disabled' AND NOT ${table.isInitialAdmin}
+				AND NOT ${table.passwordChangeRequired} AND ${table.deletedAt} IS NULL
+				AND ${table.status} IN ('active', 'disabled')
+			)`,
+		),
 		index("admin_users_status_idx").on(table.status),
 	],
 );

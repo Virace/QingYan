@@ -1,4 +1,4 @@
-import { and, count, desc, eq, lte } from "drizzle-orm";
+import { and, count, desc, eq, inArray, lte } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "../../db/client";
 import { delayedDeletions, sitePageRegistry, sites } from "../../db/schema";
@@ -30,6 +30,7 @@ export interface RestoreDeletionInput {
 
 export interface RunDueHardDeletesInput {
 	now?: Date;
+	targets?: Array<{ id: number; expectedUpdatedAt: string }>;
 	hardDelete: (
 		record: DelayedDeletionRecord,
 		db: DatabaseExecutor,
@@ -217,6 +218,45 @@ export class DeletionPolicyService {
 
 	public async runDueHardDeletes(input: RunDueHardDeletesInput) {
 		const nowIso = (input.now ?? new Date()).toISOString();
+		const { targets } = input;
+		if (targets) {
+			// 先锁定整批到期记录，再复用原有删除处理。任何目标变化都使这一批回滚。
+			return this.db.transaction(async (tx) => {
+				const records = await tx
+					.select()
+					.from(delayedDeletions)
+					.where(
+						and(
+							inArray(
+								delayedDeletions.id,
+								targets.map(({ id }) => id),
+							),
+							eq(delayedDeletions.status, "pending"),
+							lte(delayedDeletions.hardDeleteAfter, nowIso),
+						),
+					)
+					.orderBy(delayedDeletions.id)
+					.for("update");
+				const expected = new Map(
+					targets.map(({ id, expectedUpdatedAt }) => [id, expectedUpdatedAt]),
+				);
+				if (
+					records.length !== targets.length ||
+					records.some((row) => expected.get(row.id) !== row.updatedAt)
+				) {
+					throw new AppError(
+						409,
+						"DELETION_SELECTION_CHANGED",
+						"记录已变化或尚未到期，请重新核对清单。",
+					);
+				}
+				return new DeletionPolicyService(tx).deleteDueRecords(
+					input,
+					nowIso,
+					records,
+				);
+			});
+		}
 		const records = await this.db
 			.select()
 			.from(delayedDeletions)
@@ -227,6 +267,14 @@ export class DeletionPolicyService {
 				),
 			);
 
+		return this.deleteDueRecords(input, nowIso, records);
+	}
+
+	private async deleteDueRecords(
+		input: RunDueHardDeletesInput,
+		nowIso: string,
+		records: DelayedDeletionRecord[],
+	) {
 		let hardDeletedCount = 0;
 		const recordsSummary: Array<{
 			id: number;

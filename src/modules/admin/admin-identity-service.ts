@@ -1,6 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import type { DatabaseExecutor } from "../../db/client";
 import { adminBootstrapState, adminUsers } from "../../db/schema";
+import { AGENT_USERNAME } from "../automation/identity";
 import type { AdminBootstrap } from "./bootstrap-service";
 import { AdminUsersRepository } from "./admin-users-repository";
 import { systemGroups } from "./permissions";
@@ -32,6 +33,8 @@ export class AdminIdentityService {
 				.where(eq(adminUsers.isInitialAdmin, true))
 				.limit(1);
 			if (existing) return existing;
+			if (bootstrap.username === AGENT_USERNAME)
+				throw new Error("AGENT_USERNAME_CONFLICT");
 			const user = await repository.createInitialAdmin({
 				username: bootstrap.username,
 				email: INITIAL_ADMIN_EMAIL,
