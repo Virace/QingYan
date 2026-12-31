@@ -9,6 +9,7 @@ import {
 	sites,
 } from "../../src/db/schema";
 import { loginAsAdmin, withAdminWriteAuth } from "../support/admin-login";
+import { AdminSystemSettingsRepository } from "../../src/modules/admin/system-settings-repository";
 import { createTestApp } from "../support/test-fixtures";
 
 const cleanups: Array<() => Promise<void>> = [];
@@ -20,6 +21,36 @@ afterEach(async () => {
 });
 
 describe("admin system settings", () => {
+	it("rejects selecting an inactive queue and preserves the legacy value until explicitly changed", async () => {
+		const fixture = await createTestApp();
+		cleanups.push(fixture.cleanup);
+		const { adminCookie, csrfToken } = await loginAsAdmin(fixture.app);
+		const change = (delivery: Record<string, unknown>) =>
+			fixture.app.inject({
+				method: "PATCH",
+				url: "/qingyan/api/admin/system-settings/sections/notifications",
+				...withAdminWriteAuth({ adminCookie, csrfToken }),
+				payload: { delivery },
+			});
+		const rejected = await change({ queueBackend: "bullmq" });
+		expect(rejected.statusCode).toBe(400);
+		expect(rejected.json().error.code).toBe("VALIDATION_FAILED");
+		await new AdminSystemSettingsRepository(fixture.app.db).upsert(
+			"notifications",
+			"delivery.queueBackend",
+			"bullmq",
+		);
+		const unchanged = await change({ globalMaxPerMinute: 29 });
+		expect(unchanged.json().notifications.delivery).toMatchObject({
+			queueBackend: "bullmq",
+			globalMaxPerMinute: 29,
+		});
+		const restored = await change({ queueBackend: "database" });
+		expect(restored.json().notifications.delivery.queueBackend).toBe(
+			"database",
+		);
+	});
+
 	it("reads and updates global logging settings", async () => {
 		const fixture = await createTestApp();
 		cleanups.push(fixture.cleanup);

@@ -1268,26 +1268,37 @@ export function SystemSettingsPage({ siteKey }: { siteKey: string }) {
 											<Field label="发送任务处理方式">
 												<Select
 													value={draft.notifications.delivery.queueBackend}
-													onValueChange={(value) =>
+													disabled={
+														draft.notifications.delivery.queueBackend ===
+														"database"
+													}
+													onValueChange={() =>
 														setDraft({
 															...draft,
 															notifications: {
 																...draft.notifications,
 																delivery: {
 																	...draft.notifications.delivery,
-																	queueBackend: value as "database" | "bullmq",
+																	queueBackend: "database",
 																},
 															},
 														})
 													}
 												>
-													<SelectItem value="database">
-														内置处理（推荐）
-													</SelectItem>
-													<SelectItem value="bullmq">
-														独立处理服务（需额外部署）
-													</SelectItem>
+													<SelectItem value="database">内置处理</SelectItem>
+													{draft.notifications.delivery.queueBackend ===
+														"bullmq" && (
+														<SelectItem value="bullmq" disabled>
+															BullMQ（未启用）
+														</SelectItem>
+													)}
 												</Select>
+												{draft.notifications.delivery.queueBackend ===
+													"bullmq" && (
+													<p className="text-sm text-muted-foreground">
+														当前由数据库处理发送任务。选择“内置处理”并应用更改，即可更新旧配置。已有任务会保留。
+													</p>
+												)}
 											</Field>
 											<Field label="全局每分钟上限">
 												<Input

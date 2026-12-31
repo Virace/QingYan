@@ -181,6 +181,19 @@ export class AdminSystemSettingsService {
 				break;
 			case "notifications":
 				next.notifications = mergeRecordPatch(next.notifications, patch);
+				// 修改其他设置时保留旧队列值，只有明确提交的选择才参与写入校验。
+				if (
+					current.notifications.delivery.queueBackend === "bullmq" &&
+					(!isRecord(patch.delivery) ||
+						!Object.hasOwn(patch.delivery, "queueBackend")) &&
+					isRecord(next.notifications.delivery)
+				) {
+					const { queueBackend: _, ...delivery } = next.notifications.delivery;
+					return {
+						logging: next.logging,
+						notifications: { ...next.notifications, delivery },
+					};
+				}
 				break;
 			case "captcha":
 				next.captcha = mergeRecordPatch(next.captcha, patch);

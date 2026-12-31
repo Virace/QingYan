@@ -120,6 +120,11 @@ const commonPlaceholders: NotificationTemplatePlaceholder[] = [
 const adminPlaceholders: NotificationTemplatePlaceholder[] = [
 	...commonPlaceholders.filter((item) => item.path !== "links.unsubscribe"),
 	...[
+		["event.id", "事件 ID（同一投递重试时保持不变）"],
+		["event.type", "事件类型"],
+		["event.siteKey", "站点标识"],
+		["event.commentId", "评论 ID"],
+		["event.occurredAt", "评论提交时间（UTC）"],
 		["comment.authorEmail", "评论邮箱"],
 		["comment.authorWebsite", "评论者网站"],
 		["comment.authorIdentity", "评论身份"],

@@ -40,12 +40,10 @@ export function classifyChannelError(
 		if ([401, 403, 404].includes(statusCode)) {
 			return fromKind("provider_auth", `Provider status ${statusCode}`);
 		}
+		return fromKind("config", `Provider status ${statusCode}`);
 	}
 
 	const message = error instanceof Error ? error.message : String(error);
-	if (/timeout|network|ECONN|fetch failed/iu.test(message)) {
-		return fromKind("temporary", message);
-	}
 	return fromKind("temporary", message);
 }
 

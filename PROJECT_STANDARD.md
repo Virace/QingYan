@@ -158,5 +158,5 @@ aube run check:system
 - QingYan 是 API-first 服务，但同仓库包含随服务端发布的 Admin SPA。纯 API 行为优先使用 `app.inject(...)`；只有浏览器交互、布局、路由或前端运行时风险才使用 Playwright。
 - 服务端保留 CommonJS 构建输出以匹配当前 `package.json` 与 Node 启动方式；Admin 继续使用 Vite ES modules。修改模块制度必须作为兼容性变更单独评估。
 - `skipLibCheck: true` 用于隔离第三方声明文件，不允许用它掩盖项目源码类型错误。
-- PostgreSQL 是唯一运行数据库合同；SQLite 仅用于独立离线转换与源数据验证；BullMQ/Redis 只替换队列传递边界，不改变 task/delivery 持久状态模型。
+- PostgreSQL 是唯一运行数据库合同；SQLite 仅用于独立离线转换与源数据验证。通知由内置数据库队列处理。
 - 项目已经进入 release 后 upgrade lifecycle。已发布迁移不得重写；同一待发布版本的迁移整理遵循 `AGENTS.md`。

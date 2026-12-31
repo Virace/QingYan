@@ -400,6 +400,13 @@ export class NotificationTemplateContextBuilder {
 		adminCommentUrl.searchParams.set("view", "comments");
 
 		return {
+			event: {
+				id: input.delivery.id,
+				type: input.delivery.eventFamily,
+				siteKey: site.siteKey,
+				commentId: comment.id,
+				occurredAt: comment.createdAt,
+			},
 			site: {
 				name: site.name,
 				key: site.siteKey,

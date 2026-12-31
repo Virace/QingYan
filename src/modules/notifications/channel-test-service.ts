@@ -46,7 +46,10 @@ export class NotificationChannelTestService {
 							comment: { content: "channel test" },
 						},
 						subjectTemplate: "[{{site.name}}] 通道测试",
-						bodyTemplate: "这是一条 QingYan 通知通道测试消息。",
+						bodyTemplate:
+							config.type === "webhook"
+								? '{"message":"这是一条 QingYan 通知通道测试消息。"}'
+								: "这是一条 QingYan 通知通道测试消息。",
 						format: config.type === "webhook" ? "json" : "text",
 					},
 					payloadSummary: {

@@ -124,7 +124,7 @@ const adminNotificationDeliverySettingsSchema = z.object({
 	perRecipientMinIntervalSec: z.number().int().min(0).optional(),
 	dailyChannelBudget: z.number().int().positive().optional(),
 	lowPriorityDelaySec: z.number().int().min(0).optional(),
-	queueBackend: z.enum(["database", "bullmq"]).optional(),
+	queueBackend: z.literal("database").optional(),
 });
 
 const adminSystemNotificationsSchema = z.object({

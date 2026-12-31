@@ -1,3 +1,5 @@
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AppDatabase } from "../../src/db/client";
@@ -15,6 +17,8 @@ import {
 import { hashKey } from "../../src/db/values";
 import { serializeVerifiedAuthorSettings } from "../../src/modules/comments/verified-author";
 import { NotificationChannelError } from "../../src/modules/notifications/channels/error-classifier";
+import { WebhookNotificationChannel } from "../../src/modules/notifications/channels/webhook-channel";
+import { NotificationDeliveryPolicy } from "../../src/modules/notifications/notification-delivery-policy";
 import { CommenterPreferencesRepository } from "../../src/modules/notifications/commenter-preferences-repository";
 import { hashNotificationEmail } from "../../src/modules/notifications/email-address-policy";
 import { NotificationTemplateContextBuilder } from "../../src/modules/notifications/notification-template-context";
@@ -24,6 +28,7 @@ import { NotificationTemplateResolver } from "../../src/modules/notifications/te
 import { enqueueCommentNotificationIntent } from "../../src/modules/notifications/comment-notification-intent";
 import { captureCommentEventSnapshot } from "../../src/modules/notifications/comment-event-snapshot";
 import { UnsubscribeTokenService } from "../../src/modules/notifications/unsubscribe-token-service";
+import { createSystemSettingsDefaults } from "../../src/modules/system-settings/definitions";
 import { DatabaseTaskQueue } from "../../src/modules/tasks/database-task-queue";
 import { TaskEventLogRepository } from "../../src/modules/tasks/task-event-log-repository";
 import { TaskRunRepository } from "../../src/modules/tasks/task-run-repository";
@@ -49,11 +54,16 @@ async function createQueuedTask(
 		recipientAddress?: string;
 		channelConfigRef?: string;
 		maxAttempts?: number;
+		siteId?: number;
+		createdAt?: string;
+		type?: string;
 	},
 ) {
 	const task = await repository.create({
 		queueBackend: "database",
-		type: "channel_test",
+		type: input?.type ?? "channel_test",
+		siteId: input?.siteId,
+		createdAt: input?.createdAt,
 		category: "notification",
 		payload: {
 			templateContext: {
@@ -202,6 +212,238 @@ async function createQueuedCommenterReplyTask(
 }
 
 describe("notification worker", () => {
+	it("retries a local webhook with a stable event, keeps the old body and stops on permanent failures", async () => {
+		const fixture = await createTestApp();
+		cleanups.push(fixture.cleanup);
+		const db = fixture.app.db;
+		const repository = new TaskRunRepository(db);
+		const { task } = await createQueuedCommenterReplyTask(db, repository);
+		await repository.cancel(task.id, { code: "TEST_NOT_SELECTED" });
+		const queueWebhook = (type: "pending" | "approved") =>
+			repository.createNotificationTaskWithDelivery({
+				task: {
+					type: `backend_user_comment_${type}`,
+					siteId: task.siteId,
+					siteKey: task.siteKey,
+					subjectType: "comment",
+					subjectId: task.subjectId,
+					payload: {
+						includeCommentContent: "summary",
+						contentRaw: "文".repeat(700),
+					},
+					maxAttempts: 3,
+					retryDelaySec: 15,
+				},
+				delivery: {
+					channel: "webhook",
+					channelConfigRef: "webhook:test",
+					recipientType: "external_target",
+					recipientIdentityKey: "external_target:test",
+					recipientAddressSnapshot: "test",
+					eventFamily: `admin_comment_${type}`,
+					templateKey: `backend_user.comment.${type}`,
+				},
+			});
+		const statuses = [503, 200, 400, 429, 408, 502];
+		const calls: Array<{ id: unknown; body: string }> = [];
+		const server = createServer(async (req, res) => {
+			let body = "";
+			for await (const chunk of req) body += String(chunk);
+			calls.push({ id: req.headers["x-qingyan-event-id"], body });
+			res.writeHead(statuses.shift() ?? 500).end();
+		});
+		await new Promise<void>((resolve) =>
+			server.listen(0, "127.0.0.1", resolve),
+		);
+		cleanups.push(
+			() => new Promise<void>((resolve) => server.close(() => resolve())),
+		);
+		const templates = new NotificationTemplateRepository(db);
+		await templates.upsert({
+			key: "backend_comment_approved_webhook_json",
+			format: "json",
+			bodyTemplate: "{{json event}}",
+		});
+		const worker = new NotificationWorker({
+			queue: new DatabaseTaskQueue(db),
+			repository,
+			adapters: {
+				webhook: new WebhookNotificationChannel({
+					enabled: true,
+					url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/`,
+				}),
+			},
+			templates: new NotificationTemplateResolver(templates),
+			templateContextBuilder: new NotificationTemplateContextBuilder(
+				db,
+				fixture.app.config.server,
+			),
+			deliveryPolicy: new NotificationDeliveryPolicy(db, {
+				getSettings: async () => createSystemSettingsDefaults(),
+			}),
+		});
+		const start = Date.now();
+		const run = (seconds: number) =>
+			worker.runNextNotificationTask({
+				limit: 1,
+				now: new Date(start + seconds * 1000),
+			});
+		const first = await queueWebhook("approved");
+		await run(0);
+		expect(await run(14)).toBe(0);
+		await run(15);
+		expect(calls[0].id).toBe(first.delivery.id);
+		expect(calls[1]).toEqual(calls[0]);
+		expect(JSON.parse(calls[0].body)).toEqual({
+			id: first.delivery.id,
+			type: "admin_comment_approved",
+			siteKey: "fangyuan",
+			commentId: "c_worker_reply",
+			occurredAt: expect.any(String),
+		});
+		expect(await repository.getRequired(first.task.id)).toMatchObject({
+			status: "succeeded",
+			attempts: 2,
+		});
+		const second = await queueWebhook("pending");
+		await run(315);
+		expect(await repository.getRequired(second.task.id)).toMatchObject({
+			status: "failed",
+			attempts: 1,
+		});
+		const body = JSON.parse(calls[2].body);
+		expect(Object.keys(body).sort()).toEqual([
+			"comment",
+			"page",
+			"site",
+			"url",
+		]);
+		expect(body.comment).toHaveLength(501);
+		const third = await queueWebhook("pending");
+		await run(316);
+		await run(331);
+		expect(await run(360)).toBe(0);
+		await run(361);
+		expect(await repository.getRequired(third.task.id)).toMatchObject({
+			status: "failed",
+			attempts: 3,
+		});
+		expect(await run(1000)).toBe(0);
+		expect(calls).toHaveLength(6);
+	});
+
+	it("defers normal deliveries on each configured limit without spending an attempt", async () => {
+		const fixture = await createTestApp();
+		cleanups.push(fixture.cleanup);
+		const db = fixture.app.db;
+		const repository = new TaskRunRepository(db);
+		const [site] = await db
+			.insert(sites)
+			.values({ siteKey: "limits", name: "Limits", allowedOriginsJson: "[]" })
+			.returning();
+		const settings = createSystemSettingsDefaults();
+		const limits = {
+			...settings.notifications.delivery,
+			perRecipientMinIntervalSec: 0,
+		};
+		const send = vi.fn(async () => ({}));
+		const worker = new NotificationWorker({
+			queue: new DatabaseTaskQueue(db),
+			repository,
+			adapters: { email: { send } },
+			deliveryPolicy: new NotificationDeliveryPolicy(db, {
+				getSettings: async () => settings,
+			}),
+		});
+		const now = new Date("2026-06-02T10:00:00.000Z");
+		const queued = { siteId: site.id, createdAt: now.toISOString() };
+		await createQueuedTask(repository, queued);
+		await worker.runNextNotificationTask({ limit: 1, now });
+		for (const [key, limit, wait] of [
+			["globalMaxPerMinute", 1, 60],
+			["perChannelMaxPerMinute", 1, 60],
+			["perSiteMaxPerHour", 1, 3600],
+			["perRecipientMinIntervalSec", 90, 90],
+			["dailyChannelBudget", 1, 14 * 3600],
+			["lowPriorityDelaySec", 120, 120],
+		] as const) {
+			settings.notifications.delivery = { ...limits, [key]: limit };
+			const { task } = await createQueuedTask(repository, {
+				...queued,
+				channelConfigRef: "email:default",
+				type:
+					key === "lowPriorityDelaySec"
+						? "daily_site_digest"
+						: "backend_user_comment_pending",
+			});
+			await worker.runNextNotificationTask({ limit: 1, now });
+			expect(await repository.getRequired(task.id)).toMatchObject({
+				status: "delayed",
+				attempts: 0,
+				claimToken: null,
+				runAfter: new Date(now.getTime() + wait * 1000).toISOString(),
+			});
+		}
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(
+			await worker.runNextNotificationTask({
+				limit: 10,
+				now: new Date(now.getTime() + 59_999),
+			}),
+		).toBe(0);
+		expect(
+			await worker.runNextNotificationTask({
+				limit: 10,
+				now: new Date(now.getTime() + 60_000),
+			}),
+		).toBe(2);
+		expect(send).toHaveBeenCalledTimes(3);
+	});
+
+	it("rechecks commenter subscriptions before retrying a queued reply", async () => {
+		const fixture = await createTestApp();
+		cleanups.push(fixture.cleanup);
+		const db = fixture.app.db;
+		const repository = new TaskRunRepository(db);
+		const { task, delivery } = await createQueuedCommenterReplyTask(
+			db,
+			repository,
+		);
+		const send = vi.fn().mockRejectedValue(new Error("timeout"));
+		const worker = new NotificationWorker({
+			queue: new DatabaseTaskQueue(db),
+			repository,
+			retryDelaySec: 10,
+			adapters: { email: { send } },
+			templateContextBuilder: new NotificationTemplateContextBuilder(
+				db,
+				fixture.app.config.server,
+			),
+			deliveryPolicy: new NotificationDeliveryPolicy(db, {
+				getSettings: async () => createSystemSettingsDefaults(),
+			}),
+		});
+		const now = new Date();
+		await worker.runNextNotificationTask({ limit: 1, now });
+		await new CommenterPreferencesRepository(db).unsubscribe({
+			siteId: Number(task.siteId),
+			emailHash: delivery.recipientIdentityKey,
+		});
+		await worker.runNextNotificationTask({
+			limit: 1,
+			now: new Date(now.getTime() + 10_000),
+		});
+		expect(send).toHaveBeenCalledTimes(1);
+		expect(await repository.getRequired(task.id)).toMatchObject({
+			status: "suppressed",
+			attempts: 1,
+		});
+		expect(await repository.getDeliveryRequired(delivery.id)).toMatchObject({
+			status: "suppressed",
+			lastError: { reasonCode: "commenter_unsubscribed" },
+		});
+	});
+
 	it("renders saved backend templates with bounded event content and keeps the same template and context on retry", async () => {
 		const fixture = await createTestApp();
 		cleanups.push(fixture.cleanup);
