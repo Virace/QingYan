@@ -1624,6 +1624,7 @@ describe("admin comments", () => {
 		const [actingUser] = await fixture.app.db
 			.select()
 			.from(adminUsers)
+			.where(eq(adminUsers.isInitialAdmin, true))
 			.limit(1);
 		if (!actingUser) throw new Error("Expected acting account");
 		const [site] = await fixture.app.db

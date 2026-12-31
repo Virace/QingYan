@@ -183,6 +183,26 @@ export function permissionsForGroup(
 	return siteModeratorPermissions;
 }
 
+/** 管理员的单站令牌只保留能按资源所属站点授权的业务能力。 */
+export function permissionsForAutomation(
+	groupKey: Exclude<AdminGroupKey, "system_builtin">,
+	siteId: number | null,
+): AdminPermission[] {
+	if (groupKey !== "admin" || siteId === null)
+		return permissionsForGroup(groupKey);
+	return [
+		...siteAdminPermissions,
+		"comments.delete",
+		"sites.update",
+		"tasks.read",
+		"tasks.schedule.create",
+		"tasks.schedule.update",
+		"tasks.schedule.delete",
+		"tasks.run",
+		"tasks.cancel",
+	];
+}
+
 export function isAdminGroupKey(value: string): value is AdminGroupKey {
 	return (
 		value === "admin" ||

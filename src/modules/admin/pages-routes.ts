@@ -1,4 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
+import { z } from "zod";
+import { version } from "../automation/comments";
 import { PageRegistryService } from "../page-registry/service";
 import { InvalidRequestError } from "../shared/errors";
 import { AdminTaskService } from "../tasks/admin-task-service";
@@ -11,8 +13,32 @@ import {
 	adminPageTitleRefreshBodySchema,
 	adminPagesWithStatusQuerySchema,
 } from "./schemas";
-import { AdminSessionService } from "./session-service";
+import { type AdminActor, AdminSessionService } from "./session-service";
 import { requireSiteAccess } from "./authorization";
+
+const pageVersion = z.strictObject({
+	siteKey: z.string().min(1),
+	expectedUpdatedAt: version,
+});
+const pageSelection = z.strictObject({
+	siteKey: z.string().min(1),
+	targets: z
+		.array(
+			z.strictObject({
+				pageKey: z.string().min(1),
+				expectedUpdatedAt: version,
+			}),
+		)
+		.min(1)
+		.max(100),
+});
+const browserSelection = adminPageLifecycleBodySchema.transform(
+	({ siteKey }) => ({
+		siteKey,
+		expectedUpdatedAt: undefined,
+		targets: undefined,
+	}),
+);
 
 export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 	const repository = new AdminRepository(fastify.db);
@@ -31,7 +57,7 @@ export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 	const adminTasks = new AdminTaskService(fastify.db, fastify.siteRegistry);
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminPagesWithStatusQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
@@ -48,12 +74,18 @@ export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 		return service.listPages(parsed.data);
 	});
 
-	async function parseLifecycleRequest(request: {
-		params: unknown;
-		body: unknown;
-	}) {
+	function parseLifecycleRequest(
+		request: {
+			params: unknown;
+			body: unknown;
+		},
+		session: AdminActor,
+		permission: "pages.trash" | "pages.update" | "pages.delete",
+	) {
 		const parsedParams = adminPageKeyParamsSchema.safeParse(request.params);
-		const parsedBody = adminPageLifecycleBodySchema.safeParse(request.body);
+		const parsedBody = (
+			session.automation ? pageVersion : browserSelection
+		).safeParse(request.body);
 		if (!parsedParams.success || !parsedBody.success) {
 			throw new InvalidRequestError({
 				issues: [
@@ -62,47 +94,41 @@ export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 				],
 			});
 		}
-		const site = parsedBody.data.siteKey
-			? await repository.getSiteByKey(parsedBody.data.siteKey)
-			: undefined;
+		const site = requireSiteAccess({
+			session,
+			siteRegistry: fastify.siteRegistry,
+			siteKey: parsedBody.data.siteKey,
+			permission,
+		});
 		return {
 			pageKey: parsedParams.data.pageKey,
 			siteId: site?.id,
 			siteKey: parsedBody.data.siteKey,
+			expectedUpdatedAt: parsedBody.data.expectedUpdatedAt,
 		};
 	}
 
 	fastify.post("/:pageKey/trash", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const parsed = await parseLifecycleRequest(request);
-		requireSiteAccess({
-			session,
-			siteRegistry: fastify.siteRegistry,
-			siteKey: parsed.siteKey,
-			permission: "pages.trash",
-		});
+		const session = await sessionService.requireActor(request);
+		const parsed = parseLifecycleRequest(request, session, "pages.trash");
 		return {
 			page: await pageRegistryService.trashPage(parsed),
 		};
 	});
 
 	fastify.post("/:pageKey/restore", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const parsed = await parseLifecycleRequest(request);
-		requireSiteAccess({
-			session,
-			siteRegistry: fastify.siteRegistry,
-			siteKey: parsed.siteKey,
-			permission: "pages.update",
-		});
+		const session = await sessionService.requireActor(request);
+		const parsed = parseLifecycleRequest(request, session, "pages.update");
 		return {
 			page: await pageRegistryService.restorePage(parsed),
 		};
 	});
 
 	fastify.post("/trash/clear", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const parsedBody = adminPageLifecycleBodySchema.safeParse(request.body);
+		const session = await sessionService.requireActor(request);
+		const parsedBody = (
+			session.automation ? pageSelection : browserSelection
+		).safeParse(request.body);
 		if (!parsedBody.success) {
 			throw new InvalidRequestError({
 				issues: parsedBody.error.issues,
@@ -120,6 +146,7 @@ export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 			const result = await pageRegistryService.clearTrash({
 				siteId: site?.id,
 				siteKey: parsedBody.data.siteKey,
+				targets: parsedBody.data.targets,
 			});
 			const deletion = await deletionPolicyService.requestDeletion({
 				resourceType: "page_trash",
@@ -153,14 +180,8 @@ export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/:pageKey/delete", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const parsed = await parseLifecycleRequest(request);
-		requireSiteAccess({
-			session,
-			siteRegistry: fastify.siteRegistry,
-			siteKey: parsed.siteKey,
-			permission: "pages.delete",
-		});
+		const session = await sessionService.requireActor(request);
+		const parsed = parseLifecycleRequest(request, session, "pages.delete");
 		return fastify.db.transaction(async (tx) => {
 			const pageRegistryService = new PageRegistryService(tx);
 			const deletionPolicyService = new DeletionPolicyService(tx);
@@ -192,7 +213,7 @@ export const adminPagesRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/:pageKey/title/refresh", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsedParams = adminPageKeyParamsSchema.safeParse(request.params);
 		const parsedBody = adminPageTitleRefreshBodySchema.safeParse(request.body);
 		if (!parsedParams.success || !parsedBody.success) {

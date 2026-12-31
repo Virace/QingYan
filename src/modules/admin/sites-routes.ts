@@ -1,4 +1,9 @@
 import type { FastifyPluginAsync } from "fastify";
+import {
+	presentChainTest,
+	presentDiagnostics,
+	presentSiteSettings,
+} from "../automation/settings";
 
 import { NotificationChainTestService } from "../notifications/notification-chain-test-service";
 import { NotificationDiagnosticsService } from "../notifications/notification-diagnostics-service";
@@ -66,13 +71,15 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "sites.read");
-		return service.listSitesSummary();
+		return service.listSitesSummary(
+			session.isAdmin ? undefined : session.siteIds,
+		);
 	});
 
 	fastify.post("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "sites.create");
 		const parsed = adminSiteCreateBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -89,7 +96,7 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.patch("/:siteKey", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "sites.update");
 		const parsedParams = adminSiteParamsSchema.safeParse(request.params);
 		const parsedBody = adminSitePatchBodySchema.safeParse(request.body);
@@ -102,7 +109,13 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 			});
 		}
 
+		requireSiteAccess({
+			session,
+			siteRegistry: fastify.siteRegistry,
+			siteKey: parsedParams.data.siteKey,
+		});
 		return service.updateSite({
+			allowedSiteIds: session.isAdmin ? undefined : session.siteIds,
 			siteKey: parsedParams.data.siteKey,
 			...parsedBody.data,
 			requestId: request.context?.requestId,
@@ -111,7 +124,7 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/:siteKey/settings", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsedParams = adminSiteParamsSchema.safeParse(request.params);
 		if (!parsedParams.success) {
 			throw new InvalidRequestError({
@@ -125,11 +138,14 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 			siteKey: parsedParams.data.siteKey,
 			permission: "site_settings.read",
 		});
-		return service.getSettings(parsedParams.data.siteKey);
+		return presentSiteSettings(
+			session,
+			await service.getSettings(parsedParams.data.siteKey),
+		);
 	});
 
 	fastify.get("/:siteKey/notification-diagnostics", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsedParams = adminSiteParamsSchema.safeParse(request.params);
 		if (!parsedParams.success) {
 			throw new InvalidRequestError({
@@ -143,11 +159,14 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 			siteKey: parsedParams.data.siteKey,
 			permission: "site_settings.read",
 		});
-		return notificationDiagnostics.diagnose(parsedParams.data.siteKey);
+		return presentDiagnostics(
+			session,
+			await notificationDiagnostics.diagnose(parsedParams.data.siteKey),
+		);
 	});
 
 	fastify.post("/:siteKey/notification-chain-tests", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsedParams = adminSiteParamsSchema.safeParse(request.params);
 		const parsedBody = adminNotificationChainTestBodySchema.safeParse(
 			request.body,
@@ -191,27 +210,35 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 		return result;
 	});
 
-	fastify.get("/:siteKey/notification-chain-tests/:runId", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const parsedParams = adminNotificationChainTestParamsSchema.safeParse(
-			request.params,
-		);
-		if (!parsedParams.success) {
-			throw new InvalidRequestError({
-				issues: parsedParams.error.issues,
+	// 查询超时的测试也会取消任务、清理测试评论并恢复订阅。
+	fastify.get(
+		"/:siteKey/notification-chain-tests/:runId",
+		{ config: { automationEffect: "write" } },
+		async (request) => {
+			const session = await sessionService.requireActor(request);
+			const parsedParams = adminNotificationChainTestParamsSchema.safeParse(
+				request.params,
+			);
+			if (!parsedParams.success) {
+				throw new InvalidRequestError({
+					issues: parsedParams.error.issues,
+				});
+			}
+			requireSiteAccess({
+				session,
+				siteRegistry: fastify.siteRegistry,
+				siteKey: parsedParams.data.siteKey,
+				permission: "site_settings.read",
 			});
-		}
-		requireSiteAccess({
-			session,
-			siteRegistry: fastify.siteRegistry,
-			siteKey: parsedParams.data.siteKey,
-			permission: "site_settings.read",
-		});
-		return notificationChainTests.get(parsedParams.data);
-	});
+			return presentChainTest(
+				session,
+				await notificationChainTests.get(parsedParams.data),
+			);
+		},
+	);
 
 	fastify.put("/:siteKey/settings", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsedParams = adminSiteParamsSchema.safeParse(request.params);
 		const parsedBody = adminSettingsBodySchema.safeParse(request.body);
 		if (!parsedParams.success) {
@@ -231,10 +258,13 @@ export const adminSitesRoutes: FastifyPluginAsync = async (fastify) => {
 			siteKey: parsedParams.data.siteKey,
 			permission: "site_settings.update",
 		});
-		return service.updateSettings(parsedParams.data.siteKey, {
-			...parsedBody.data,
-			requestId: request.context?.requestId,
-			actorUserId: session.user.id,
-		});
+		return presentSiteSettings(
+			session,
+			await service.updateSettings(parsedParams.data.siteKey, {
+				...parsedBody.data,
+				requestId: request.context?.requestId,
+				actorUserId: session.user.id,
+			}),
+		);
 	});
 };

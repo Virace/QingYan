@@ -8,9 +8,11 @@ import type { AppConfig } from "../../config/types";
 import { createDatabaseClients, type DatabaseExecutor } from "../../db/client";
 import { applyDatabaseMigrations } from "../../db/migrations";
 import { readAdminInfo } from "../admin/bootstrap-admin-ops";
+import { ensureAgentIdentity } from "../automation/identity";
 import { DatabaseBackupService } from "../database-backup/database-backup-service";
 import { databaseIdentity } from "../database-backup/postgres-tools";
 import { writeInstallLock } from "../install/state";
+import { AGENT_UPGRADE } from "./agent-management";
 import {
 	readPartialUpgradeMarker,
 	removePartialUpgradeMarker,
@@ -53,13 +55,16 @@ export interface UpgradeApplyResult {
 }
 export class UpgradeService {
 	constructor(private readonly options: UpgradeServiceOptions) {}
-	async detect(): Promise<UpgradeRuntimeState> {
+	async detect(
+		options: { includeAgentTokenLabels?: boolean } = {},
+	): Promise<UpgradeRuntimeState> {
 		const config = this.options.loadedConfig;
 		if (!config) return detectUpgradeRuntimeState(this.options);
 		const clients = createDatabaseClients(config.database.url, config.database);
 		try {
 			return await detectUpgradeRuntimeState({
 				...this.options,
+				includeAgentTokenLabels: options.includeAgentTokenLabels,
 				requiredApplicationUpgrades:
 					this.options.registeredApplicationUpgrades?.map((step) =>
 						step.describe({
@@ -73,8 +78,10 @@ export class UpgradeService {
 			await clients.close();
 		}
 	}
-	async publicState(): Promise<UpgradeRuntimeState> {
-		const state = await this.detect();
+	async publicState(
+		options: { includeAgentTokenLabels?: boolean } = {},
+	): Promise<UpgradeRuntimeState> {
+		const state = await this.detect(options);
 		return state.state === "upgrade_required"
 			? { ...state, plan: toPublicUpgradePlan(state.plan) }
 			: state;
@@ -107,9 +114,8 @@ export class UpgradeService {
 			throw new Error("UPGRADE_RECOVERY_TARGET_MISMATCH");
 
 		const clients = createDatabaseClients(config.database.url, config.database);
-		let requiredApplicationUpgrades: UpgradeApplicationStep[] | undefined;
 		try {
-			requiredApplicationUpgrades =
+			const requiredApplicationUpgrades =
 				this.options.registeredApplicationUpgrades?.map((step) =>
 					step.describe({
 						db: clients.db,
@@ -117,41 +123,33 @@ export class UpgradeService {
 						databaseUrl: config.database.url,
 					}),
 				);
-		} finally {
-			await clients.close();
-		}
-
-		const state = await detectUpgradeRuntimeState({
-			...this.options,
-			loadedConfig: config,
-			configError: undefined,
-			requiredApplicationUpgrades,
-			partialUpgradeMarkerPath: undefined,
-		});
-		if (state.state !== "normal_current")
-			throw new Error("UPGRADE_RECOVERY_DATABASE_NOT_CURRENT");
-		if (marker.stagedConfigPath && existsSync(marker.stagedConfigPath)) {
-			if (existsSync(this.options.configPath))
-				await copyFile(
-					this.options.configPath,
-					`${this.options.configPath}.before-recovery-${Date.now()}`,
-				);
-			await rename(marker.stagedConfigPath, this.options.configPath);
-			const clients = createDatabaseClients(
-				config.database.url,
-				config.database,
-			);
-			try {
+			const state = await detectUpgradeRuntimeState({
+				...this.options,
+				loadedConfig: config,
+				configError: undefined,
+				requiredApplicationUpgrades,
+				partialUpgradeMarkerPath: undefined,
+			});
+			if (state.state !== "normal_current")
+				throw new Error("UPGRADE_RECOVERY_DATABASE_NOT_CURRENT");
+			await ensureAgentIdentity(clients.db);
+			if (marker.stagedConfigPath && existsSync(marker.stagedConfigPath)) {
 				const admin = await readAdminInfo(clients.db);
 				if (!admin) throw new Error("ADMIN_BOOTSTRAP_NOT_FOUND");
+				if (existsSync(this.options.configPath))
+					await copyFile(
+						this.options.configPath,
+						`${this.options.configPath}.before-recovery-${Date.now()}`,
+					);
+				await rename(marker.stagedConfigPath, this.options.configPath);
 				await writeInstallLock({
 					configPath: this.options.configPath,
 					databasePath: "postgresql",
 					adminConsolePath: admin.consolePath,
 				});
-			} finally {
-				await clients.close();
 			}
+		} finally {
+			await clients.close();
 		}
 
 		removePartialUpgradeMarker(this.options.partialUpgradeMarkerPath);
@@ -167,6 +165,10 @@ export class UpgradeService {
 		const state = await this.detect();
 		if (state.state !== "upgrade_required")
 			throw new Error(`UPGRADE_STATE_INVALID:${state.state}`);
+		const blocker = state.plan.applicationUpgrades.find(
+			(step) => step.blocker,
+		)?.blocker;
+		if (blocker) throw new Error(blocker);
 		const now = this.options.now?.() ?? new Date();
 		const id = `upgrade_${now.toISOString().replace(/\D/g, "")}_${randomUUID().slice(0, 8)}`;
 		const backupDirectory = path.resolve(
@@ -226,6 +228,7 @@ export class UpgradeService {
 			);
 			await clients.db.transaction(async (tx) => {
 				for (const step of state.plan.applicationUpgrades) {
+					if (step.name === AGENT_UPGRADE) await ensureAgentIdentity(tx);
 					await registered
 						.get(step.name)
 						?.apply({ db: tx, config, databaseUrl: config.database.url });

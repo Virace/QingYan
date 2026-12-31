@@ -14,6 +14,7 @@ export interface TaskVisibilitySession {
 	isInitialAdmin: boolean;
 	siteIds: number[];
 	permissions?: AdminPermission[];
+	automation?: { readOnly: boolean };
 }
 
 export type TaskVisibilityLevel =
@@ -23,17 +24,19 @@ export type TaskVisibilityLevel =
 	| "run_detail"
 	| "deleted_snapshot";
 
-function hasSiteAccess(
+function hasTaskAccess(
 	session: TaskVisibilitySession,
-	siteId?: number | null,
+	siteId: number | null,
+	ownerUserId: number | null,
 ): boolean {
 	if (session.isAdmin || session.isInitialAdmin) {
 		return true;
 	}
-	if (!siteId) {
-		return false;
-	}
-	return session.siteIds.includes(siteId);
+	return (
+		siteId !== null &&
+		session.siteIds.includes(siteId) &&
+		(!session.automation || ownerUserId === session.userId)
+	);
 }
 
 function hasPermission(
@@ -46,6 +49,16 @@ function hasPermission(
 	return session.permissions?.includes(permission) === true;
 }
 
+// 单站管理员令牌保留真实角色，但只能按站点管理员的所有者规则管理任务。
+export function isSiteTaskAdmin(session: TaskVisibilitySession): boolean {
+	return (
+		session.groupKey === "site_admin" ||
+		(Boolean(session.automation) &&
+			session.groupKey === "admin" &&
+			!session.isAdmin)
+	);
+}
+
 export function canManageScheduledTask(
 	task: Pick<
 		ScheduledTaskRecord,
@@ -56,21 +69,18 @@ export function canManageScheduledTask(
 	if (session.isAdmin || session.isInitialAdmin) {
 		return true;
 	}
+	if (
+		!isSiteTaskAdmin(session) ||
+		!hasTaskAccess(session, task.siteId, task.ownerUserId)
+	)
+		return false;
 	if (task.systemKey || task.protection) {
-		return (
-			session.groupKey === "site_admin" &&
-			hasSiteAccess(session, task.siteId) &&
-			Boolean(
-				session.permissions?.includes("page_registry.update") ||
-					session.permissions?.includes("site_settings.update"),
-			)
+		return Boolean(
+			session.permissions?.includes("page_registry.update") ||
+				session.permissions?.includes("site_settings.update"),
 		);
 	}
-	return (
-		session.groupKey === "site_admin" &&
-		task.ownerUserId === session.userId &&
-		hasSiteAccess(session, task.siteId)
-	);
+	return task.ownerUserId === session.userId;
 }
 
 export function canRunScheduledTask(
@@ -84,7 +94,8 @@ export function canRunScheduledTask(
 		return (
 			session.isAdmin ||
 			session.isInitialAdmin ||
-			(session.groupKey === "site_admin" && hasSiteAccess(session, task.siteId))
+			(isSiteTaskAdmin(session) &&
+				hasTaskAccess(session, task.siteId, task.ownerUserId))
 		);
 	}
 	return canManageScheduledTask(task, session);
@@ -98,9 +109,9 @@ export function canViewTaskLogs(
 		return true;
 	}
 	return (
-		session.groupKey === "site_admin" &&
+		isSiteTaskAdmin(session) &&
 		input.ownerUserIdSnapshot === session.userId &&
-		hasSiteAccess(session, input.siteId)
+		hasTaskAccess(session, input.siteId, input.ownerUserIdSnapshot)
 	);
 }
 
@@ -108,7 +119,7 @@ export function projectScheduledTaskForSession(
 	task: ScheduledTaskRecord,
 	input: { session: TaskVisibilitySession; permissions?: TaskTypePermissions },
 ) {
-	if (!hasSiteAccess(input.session, task.siteId)) {
+	if (!hasTaskAccess(input.session, task.siteId, task.ownerUserId)) {
 		return null;
 	}
 	const baseCanManage = canManageScheduledTask(task, input.session);
@@ -120,7 +131,8 @@ export function projectScheduledTaskForSession(
 	);
 	const canRunPermission = hasPermission(input.session, input.permissions?.run);
 	const canManage = baseCanManage && canUpdate;
-	const canRun = baseCanRun && canRunPermission;
+	const writable = !input.session.automation?.readOnly;
+	const canRun = writable && baseCanRun && canRunPermission;
 	const canViewLogs = canManage;
 	const protectedReason = protectedTaskReason(task.protection);
 	const lockedDelete = task.protection?.lockedDelete === true;
@@ -155,14 +167,14 @@ export function projectScheduledTaskForSession(
 			disable: lockedDisable,
 			transferOwner: lockedOwnerTransfer,
 		},
-		canDelete: canManage && canDeletePermission && !lockedDelete,
-		canDisable: canManage && !(task.enabled && lockedDisable),
-		canTransferOwner: canManage && !lockedOwnerTransfer,
+		canDelete: writable && canManage && canDeletePermission && !lockedDelete,
+		canDisable: writable && canManage && !(task.enabled && lockedDisable),
+		canTransferOwner: writable && canManage && !lockedOwnerTransfer,
 		createdByUserId: task.createdByUserId,
 		updatedByUserId: task.updatedByUserId,
 		createdAt: task.createdAt,
 		updatedAt: task.updatedAt,
-		canManage,
+		canManage: writable && canManage,
 		canRun,
 		canViewLogs,
 	};
@@ -170,6 +182,14 @@ export function projectScheduledTaskForSession(
 		return {
 			...base,
 			visibility: "summary" as const,
+		};
+	}
+	// 定义中的恢复快照、来源 URL 和通知策略可能包含凭据，令牌只读取调度信息。
+	if (input.session.automation) {
+		return {
+			...base,
+			visibility: "definition" as const,
+			retentionCount: task.retentionCount,
 		};
 	}
 	return {
@@ -192,7 +212,7 @@ export function projectTaskRunForSession(
 	run: TaskRunRecord,
 	input: { session: TaskVisibilitySession },
 ) {
-	if (!hasSiteAccess(input.session, run.siteId)) {
+	if (!hasTaskAccess(input.session, run.siteId, run.ownerUserIdSnapshot)) {
 		return null;
 	}
 	const canViewLogs = canViewTaskLogs(run, input.session);
@@ -222,6 +242,14 @@ export function projectTaskRunForSession(
 		return {
 			...base,
 			visibility: "run_summary" as const,
+		};
+	}
+	if (input.session.automation) {
+		return {
+			...base,
+			visibility: "run_detail" as const,
+			attempts: run.attempts,
+			maxAttempts: run.maxAttempts,
 		};
 	}
 	return {

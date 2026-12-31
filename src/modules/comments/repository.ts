@@ -31,6 +31,10 @@ import {
 	type CommentMetadataSettings,
 	defaultCommentMetadata,
 } from "../shared/site-settings-defaults";
+import {
+	type StaffCommentProfile,
+	staffCommentProfile,
+} from "./account-identity";
 import type { CommentMetadataSnapshot } from "./metadata/resolver";
 import { publicCommentTree } from "./reply-policy";
 
@@ -70,17 +74,11 @@ function createVisitorKey(): string {
 function mapCommentRequestMetadata(
 	comment: typeof comments.$inferSelect,
 	metadata: typeof commentRequestMetadata.$inferSelect | null,
-	staffUser?: Pick<
-		typeof adminUsers.$inferSelect,
-		"displayName" | "email" | "website" | "avatarUrl"
-	> | null,
+	staffUser?: StaffCommentProfile | null,
 ) {
 	return {
 		...comment,
-		staffUserDisplayName: staffUser?.displayName ?? null,
-		staffUserEmail: staffUser?.email ?? null,
-		staffUserWebsite: staffUser?.website ?? null,
-		staffUserAvatarUrl: staffUser?.avatarUrl ?? null,
+		...staffCommentProfile(staffUser),
 		authorIp: metadata?.authorIp ?? null,
 		authorUserAgent: metadata?.authorUserAgent ?? null,
 		authorIpCountry: metadata?.ipCountry ?? null,
@@ -732,6 +730,8 @@ export class CommentsRepository {
 				comment: comments,
 				metadata: commentRequestMetadata,
 				staffUser: {
+					isAgent: adminUsers.isAgent,
+					agentBadge: adminUsers.agentBadge,
 					displayName: adminUsers.displayName,
 					email: adminUsers.email,
 					website: adminUsers.website,

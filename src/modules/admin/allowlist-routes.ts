@@ -27,7 +27,7 @@ export const adminAllowlistRoutes: FastifyPluginAsync = async (fastify) => {
 	);
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminAllowlistQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
@@ -45,7 +45,7 @@ export const adminAllowlistRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminAllowlistBodySchema.safeParse(request.body);
 		if (!parsed.success) {
 			throw new InvalidRequestError({
@@ -69,7 +69,7 @@ export const adminAllowlistRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.patch("/:ruleId", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsedParams = adminAllowlistParamsSchema.safeParse(request.params);
 		if (!parsedParams.success) {
 			throw new InvalidRequestError({
@@ -100,7 +100,7 @@ export const adminAllowlistRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.delete("/:ruleId", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const parsed = adminAllowlistParamsSchema.safeParse(request.params);
 		if (!parsed.success) {
 			throw new InvalidRequestError({

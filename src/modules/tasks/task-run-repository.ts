@@ -24,6 +24,7 @@ import {
 	taskRuns,
 } from "../../db/schema";
 import { advisoryLockKey, canonicalJson } from "../../db/values";
+import { agentMayExecuteTask } from "./agent-task-access";
 import type { ScheduledTaskRecord } from "./scheduled-task-repository";
 import { TaskEventLogRepository } from "./task-event-log-repository";
 import { taskTextSearch } from "./task-list-query";
@@ -528,6 +529,7 @@ export class TaskRunRepository {
 		subjectType?: string;
 		subjectId?: string;
 		allowedSiteIds?: number[];
+		ownerUserId?: number;
 		scopeKind?: "global" | "site";
 		search?: string;
 		searchTypes?: string[];
@@ -561,6 +563,9 @@ export class TaskRunRepository {
 			input.subjectId ? eq(taskRuns.subjectId, input.subjectId) : undefined,
 			input.allowedSiteIds
 				? inArray(taskRuns.siteId, input.allowedSiteIds)
+				: undefined,
+			input.ownerUserId !== undefined
+				? eq(taskRuns.ownerUserIdSnapshot, input.ownerUserId)
 				: undefined,
 			input.scopeKind === "global"
 				? isNull(taskRuns.siteKey)
@@ -804,12 +809,14 @@ export class TaskRunRepository {
 						return null;
 				}
 				return new TaskRunRepository(tx).claimLocked(
-					row.id,
+					row,
 					input.workerId,
 					timestamp,
 				);
 			});
-			if (run) claimed.push(run);
+			if (run?.status === "blocked") {
+				await this.finalizeScheduledTaskRun(run.id);
+			} else if (run) claimed.push(run);
 			if (claimed.length >= limit) break;
 		}
 		return claimed;
@@ -830,11 +837,37 @@ export class TaskRunRepository {
 	}
 
 	private async claimLocked(
-		id: string,
+		task: typeof taskRuns.$inferSelect,
 		workerId: string,
 		timestamp: string,
 		progress?: unknown,
 	) {
+		const id = task.id;
+		if (
+			!(await agentMayExecuteTask(this.db, {
+				ownerUserId: task.ownerUserIdSnapshot,
+				manualUserId: task.createdByUserId,
+				type: task.type,
+				siteId: task.siteId,
+				payload:
+					parseNullableJson(task.inputJson) ??
+					parseNullableJson(task.payloadJson),
+			}))
+		) {
+			const [blocked] = await this.db
+				.update(taskRuns)
+				.set({
+					status: "blocked",
+					claimToken: null,
+					workerId: null,
+					blockReason: "agent_access_revoked",
+					finishedAt: timestamp,
+					updatedAt: timestamp,
+				})
+				.where(eq(taskRuns.id, id))
+				.returning();
+			return serializeTaskRun(blocked);
+		}
 		const [row] = await this.db
 			.update(taskRuns)
 			.set({
@@ -859,7 +892,7 @@ export class TaskRunRepository {
 		timestamp = nowIso(),
 	) {
 		const snapshot = await this.getRequired(id);
-		return this.db.transaction(async (tx) => {
+		const run = await this.db.transaction(async (tx) => {
 			if (snapshot.concurrencyKey)
 				await tx.execute(
 					sql`select pg_advisory_xact_lock(${advisoryLockKey("task-concurrency", snapshot.concurrencyKey)}::bigint)`,
@@ -883,8 +916,11 @@ export class TaskRunRepository {
 				typeof progress.workerId === "string"
 					? progress.workerId
 					: "task-runner";
-			return repository.claimLocked(id, workerId, timestamp, progress);
+			return repository.claimLocked(row, workerId, timestamp, progress);
 		});
+		if (run?.status !== "blocked") return run;
+		await this.finalizeScheduledTaskRun(run.id);
+		return null;
 	}
 
 	public async ownsClaim(id: string, claimToken?: string | null) {

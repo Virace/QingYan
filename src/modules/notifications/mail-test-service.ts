@@ -1,4 +1,4 @@
-import type { AuthenticatedAdminSession } from "../admin/session-service";
+import type { AdminActor } from "../admin/session-service";
 import { AppError } from "../shared/errors";
 import type { RuntimeSystemSettingsService } from "../system-settings/service";
 import type { TaskRunRepository } from "../tasks/task-run-repository";
@@ -15,7 +15,7 @@ import {
 
 type MailTestInput = {
 	recipient?: string;
-	session: AuthenticatedAdminSession;
+	session: AdminActor;
 	sender?: EmailSender;
 };
 

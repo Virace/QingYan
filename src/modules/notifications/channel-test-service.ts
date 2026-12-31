@@ -1,4 +1,4 @@
-import type { AuthenticatedAdminSession } from "../admin/session-service";
+import type { AdminActor } from "../admin/session-service";
 import { AppError } from "../shared/errors";
 import type { RuntimeSystemSettingsService } from "../system-settings/service";
 import type { TaskRunRepository } from "../tasks/task-run-repository";
@@ -25,7 +25,7 @@ export class NotificationChannelTestService {
 		channelConfigId?: string;
 		recipient?: string;
 		siteKey?: string;
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 	}) {
 		const config = await this.resolveConfig(input);
 		await this.assertTestable(config);

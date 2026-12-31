@@ -29,6 +29,7 @@ describe("PostgreSQL structure migrations", () => {
 					"0000_initial.sql",
 					"0001_api_abuse_and_email_policy.sql",
 					"0002_automation.sql",
+					"0003_agent_management.sql",
 				],
 				pending: [],
 				unknown: [],
@@ -113,6 +114,7 @@ describe("PostgreSQL structure migrations", () => {
 			expect((await getDatabaseMigrationState(clients.pool)).pending).toEqual([
 				"0001_api_abuse_and_email_policy.sql",
 				"0002_automation.sql",
+				"0003_agent_management.sql",
 			]);
 			await applyDatabaseMigrations(clients.pool);
 			await applyDatabaseMigrations(clients.pool);
@@ -121,6 +123,7 @@ describe("PostgreSQL structure migrations", () => {
 					"0000_initial.sql",
 					"0001_api_abuse_and_email_policy.sql",
 					"0002_automation.sql",
+					"0003_agent_management.sql",
 				],
 				pending: [],
 				unknown: [],

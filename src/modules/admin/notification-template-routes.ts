@@ -30,13 +30,13 @@ export const adminNotificationTemplateRoutes: FastifyPluginAsync = async (
 	);
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.read");
 		return { templates: await service.list() };
 	});
 
 	fastify.put("/:templateKey", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const parsed = adminNotificationTemplateBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -58,32 +58,36 @@ export const adminNotificationTemplateRoutes: FastifyPluginAsync = async (
 		return { template };
 	});
 
-	fastify.post("/:templateKey/preview", async (request) => {
-		const session = await sessionService.requireSession(request);
-		requirePermission(session, "system_settings.read");
-		const parsed = adminNotificationTemplatePreviewBodySchema.safeParse(
-			request.body,
-		);
-		if (!parsed.success) {
-			throw new ValidationFailedError(
-				toValidationFields(parsed.error.issues, request.body),
+	fastify.post(
+		"/:templateKey/preview",
+		{ config: { automationEffect: "read" } },
+		async (request) => {
+			const session = await sessionService.requireActor(request);
+			requirePermission(session, "system_settings.read");
+			const parsed = adminNotificationTemplatePreviewBodySchema.safeParse(
+				request.body,
 			);
-		}
-		const rendered = await service.preview({
-			key: (request.params as { templateKey: string }).templateKey,
-			...parsed.data,
-		});
-		if (!rendered) {
-			throw new ResourceNotFoundError(
-				"NOTIFICATION_TEMPLATE_NOT_FOUND",
-				"通知模板不存在。",
-			);
-		}
-		return { rendered };
-	});
+			if (!parsed.success) {
+				throw new ValidationFailedError(
+					toValidationFields(parsed.error.issues, request.body),
+				);
+			}
+			const rendered = await service.preview({
+				key: (request.params as { templateKey: string }).templateKey,
+				...parsed.data,
+			});
+			if (!rendered) {
+				throw new ResourceNotFoundError(
+					"NOTIFICATION_TEMPLATE_NOT_FOUND",
+					"通知模板不存在。",
+				);
+			}
+			return { rendered };
+		},
+	);
 
 	fastify.post("/:templateKey/restore-default", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const template = await service.restoreDefault(
 			(request.params as { templateKey: string }).templateKey,
@@ -98,7 +102,7 @@ export const adminNotificationTemplateRoutes: FastifyPluginAsync = async (
 	});
 
 	fastify.post("/:templateKey/test-send", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "system_settings.update");
 		const parsed = adminNotificationTemplateTestBodySchema.safeParse(
 			request.body,

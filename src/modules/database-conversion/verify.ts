@@ -155,6 +155,7 @@ export async function verifyConvertedDatabase(
 				for (const column of columns) {
 					const field = column.name;
 					let expected: unknown = original[field];
+					if (table === "admin_users" && field === "is_agent") expected = false;
 					if (table === "admin_bootstrap_state") {
 						if (field === "initial_admin_user_id")
 							expected = context.initialUserId;

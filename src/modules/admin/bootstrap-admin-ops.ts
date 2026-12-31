@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "../../db/client";
 import {
@@ -44,7 +44,9 @@ export async function readAdminInfo(
 			adminUsers,
 			eq(adminUsers.id, adminBootstrapState.initialAdminUserId),
 		)
-		.where(eq(adminBootstrapState.id, 1))
+		.where(
+			and(eq(adminBootstrapState.id, 1), eq(adminUsers.isInitialAdmin, true)),
+		)
 		.limit(1);
 
 	return row ?? null;

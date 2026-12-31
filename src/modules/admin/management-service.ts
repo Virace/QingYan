@@ -330,8 +330,8 @@ export class AdminManagementService {
 		};
 	}
 
-	public async listSitesSummary() {
-		const items = await this.repository.listSitesSummary();
+	public async listSitesSummary(allowedSiteIds?: number[]) {
+		const items = await this.repository.listSitesSummary(allowedSiteIds);
 
 		return {
 			items: items.flatMap((item) => {
@@ -419,6 +419,7 @@ export class AdminManagementService {
 	}
 
 	public async updateSite(input: {
+		allowedSiteIds?: number[];
 		siteKey: string;
 		name?: string;
 		allowedOrigins?: string[];
@@ -456,10 +457,11 @@ export class AdminManagementService {
 			},
 		});
 
-		return this.listSitesSummary();
+		return this.listSitesSummary(input.allowedSiteIds);
 	}
 
 	public async getOverview(input: {
+		allowedSiteIds?: number[];
 		consolePath: string;
 		devMode: boolean;
 		logging: {
@@ -468,7 +470,7 @@ export class AdminManagementService {
 			directory: string;
 		};
 	}) {
-		const stats = await this.repository.getOverviewStats();
+		const stats = await this.repository.getOverviewStats(input.allowedSiteIds);
 
 		return {
 			console: {
@@ -499,19 +501,23 @@ export class AdminManagementService {
 			throw new ResourceNotFoundError("COMMENT_NOT_FOUND", "评论不存在。");
 		}
 
-		await this.security.writeAudit({
-			requestId: input.requestId,
-			actorType: input.actorUserId ? "admin_user" : "system",
-			actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-			event: input.status ? "comments.status.changed" : "comments.updated",
-			message: input.status ? "评论状态已更新" : "评论内容已更新",
-			targetType: "comment",
-			targetId: commentId,
-			payload: {
-				previousStatus: existingComment?.status,
-				status: comment.status,
+		await this.security.writeAudit(
+			{
+				requestId: input.requestId,
+				actorType: input.actorUserId ? "admin_user" : "system",
+				actorId: input.actorUserId ? String(input.actorUserId) : undefined,
+				event: input.status ? "comments.status.changed" : "comments.updated",
+				message: input.status ? "评论状态已更新" : "评论内容已更新",
+				targetType: "comment",
+				targetId: commentId,
+				payload: {
+					requestId: input.requestId,
+					previousStatus: existingComment?.status,
+					status: comment.status,
+				},
 			},
-		});
+			this.repository.database,
+		);
 		return comment;
 	}
 
@@ -531,21 +537,30 @@ export class AdminManagementService {
 			{ ...input.patch, actorUserId: input.actorUserId },
 		);
 
-		await this.security.writeAudit({
-			requestId: input.requestId,
-			actorType: input.actorUserId ? "admin_user" : "system",
-			actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-			event: input.patch.status
-				? "comments.status.changed"
-				: "comments.updated",
-			message: "批量更新评论",
-			targetType: "comment",
-			targetId: comments.map((comment) => comment.id).join(","),
-			payload: {
-				commentIds: comments.map((comment) => comment.id),
-				patch: input.patch,
+		await this.security.writeAudit(
+			{
+				requestId: input.requestId,
+				actorType: input.actorUserId ? "admin_user" : "system",
+				actorId: input.actorUserId ? String(input.actorUserId) : undefined,
+				event: input.patch.status
+					? "comments.status.changed"
+					: "comments.updated",
+				message: "批量更新评论",
+				targetType: "comment",
+				targetId: comments.map((comment) => comment.id).join(","),
+				payload: {
+					requestId: input.requestId,
+					commentIds: comments.map((comment) => comment.id),
+					patch: {
+						status: input.patch.status,
+						isPinned: input.patch.isPinned,
+						isFolded: input.patch.isFolded,
+						contentChanged: input.patch.contentRaw !== undefined,
+					},
+				},
 			},
-		});
+			this.repository.database,
+		);
 		return {
 			comments,
 			updatedCount: comments.length,
@@ -598,15 +613,19 @@ export class AdminManagementService {
 				throw new ResourceNotFoundError("COMMENT_NOT_FOUND", "评论不存在。");
 			}
 
-			await this.security.writeAudit({
-				requestId: input.requestId,
-				actorType: input.actorUserId ? "admin_user" : "system",
-				actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-				event: "comments.updated",
-				message: "评论地址信息已刷新",
-				targetType: "comment",
-				targetId: commentId,
-			});
+			await this.security.writeAudit(
+				{
+					requestId: input.requestId,
+					actorType: input.actorUserId ? "admin_user" : "system",
+					actorId: input.actorUserId ? String(input.actorUserId) : undefined,
+					event: "comments.updated",
+					message: "评论地址信息已刷新",
+					targetType: "comment",
+					targetId: commentId,
+					payload: { requestId: input.requestId },
+				},
+				this.repository.database,
+			);
 
 			return refreshed;
 		} finally {
@@ -667,15 +686,19 @@ export class AdminManagementService {
 			throw new ResourceNotFoundError("COMMENT_NOT_FOUND", "评论不存在。");
 		}
 
-		await this.security.writeAudit({
-			requestId: input.requestId,
-			actorType: input.actorUserId ? "admin_user" : "system",
-			actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-			event: "comments.deleted",
-			message: "评论已删除",
-			targetType: "comment",
-			targetId: commentId,
-		});
+		await this.security.writeAudit(
+			{
+				requestId: input.requestId,
+				actorType: input.actorUserId ? "admin_user" : "system",
+				actorId: input.actorUserId ? String(input.actorUserId) : undefined,
+				event: "comments.deleted",
+				message: "评论已删除",
+				targetType: "comment",
+				targetId: commentId,
+				payload: { requestId: input.requestId },
+			},
+			this.repository.database,
+		);
 
 		return comment;
 	}
@@ -689,19 +712,23 @@ export class AdminManagementService {
 			input.commentIds,
 		);
 
-		await this.security.writeAudit({
-			requestId: input.requestId,
-			actorType: input.actorUserId ? "admin_user" : "system",
-			actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-			event: "comments.status.changed",
-			message: "评论已移入回收站",
-			targetType: "comment",
-			targetId: movedComments.map((comment) => comment.id).join(","),
-			payload: {
-				commentIds: movedComments.map((comment) => comment.id),
-				status: "trash",
+		await this.security.writeAudit(
+			{
+				requestId: input.requestId,
+				actorType: input.actorUserId ? "admin_user" : "system",
+				actorId: input.actorUserId ? String(input.actorUserId) : undefined,
+				event: "comments.status.changed",
+				message: "评论已移入回收站",
+				targetType: "comment",
+				targetId: movedComments.map((comment) => comment.id).join(","),
+				payload: {
+					requestId: input.requestId,
+					commentIds: movedComments.map((comment) => comment.id),
+					status: "trash",
+				},
 			},
-		});
+			this.repository.database,
+		);
 
 		return {
 			comments: movedComments,
@@ -711,25 +738,34 @@ export class AdminManagementService {
 
 	public async clearTrash(input: {
 		siteKey?: string;
+		commentIds?: string[];
 		requestId?: string;
 		actorUserId?: number;
 	}) {
 		const siteId = await this.resolveSiteId(input.siteKey);
-		const deletedCount = await this.repository.clearTrash(siteId);
+		const deletedCount = await this.repository.clearTrash(
+			siteId,
+			input.commentIds,
+		);
 
-		await this.security.writeAudit({
-			requestId: input.requestId,
-			siteKey: input.siteKey,
-			actorType: input.actorUserId ? "admin_user" : "system",
-			actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-			event: "comments.deleted",
-			message: "回收站已清空",
-			targetType: "comment",
-			targetId: input.siteKey ?? "all",
-			payload: {
-				deletedCount,
+		await this.security.writeAudit(
+			{
+				requestId: input.requestId,
+				siteKey: input.siteKey,
+				actorType: input.actorUserId ? "admin_user" : "system",
+				actorId: input.actorUserId ? String(input.actorUserId) : undefined,
+				event: "comments.deleted",
+				message: input.commentIds ? "已删除选中的回收站评论" : "回收站已清空",
+				targetType: "comment",
+				targetId: input.commentIds?.join(",") ?? input.siteKey ?? "all",
+				payload: {
+					requestId: input.requestId,
+					commentIds: input.commentIds,
+					deletedCount,
+				},
 			},
-		});
+			this.repository.database,
+		);
 
 		return {
 			deletedCount,
@@ -746,6 +782,7 @@ export class AdminManagementService {
 			target: context,
 			commentId,
 			replayed,
+			agentProfile,
 		} = await new CommentsWriteRepository(
 			this.repository.database,
 		).createStaffReply(parentCommentId, input);
@@ -777,6 +814,7 @@ export class AdminManagementService {
 			[
 				{
 					...comment,
+					...agentProfile,
 					parentId: null,
 				},
 			],
@@ -956,6 +994,7 @@ export class AdminManagementService {
 	}
 
 	public async deleteBlacklistTarget(input: {
+		targets?: Array<{ id: number; expectedCreatedAt: string }>;
 		siteKey?: string;
 		targetType: "ip" | "email" | "visitor";
 		matchMode: "exact" | "cidr" | "wildcard";
@@ -965,6 +1004,7 @@ export class AdminManagementService {
 	}) {
 		const siteId = await this.resolveSiteId(input.siteKey);
 		const rules = await this.repository.deleteBlacklistRulesByTarget({
+			targets: input.targets,
 			siteId,
 			targetType: input.targetType,
 			matchMode: input.matchMode,

@@ -22,11 +22,16 @@ export const adminOverviewRoutes: FastifyPluginAsync = async (fastify) => {
 	);
 
 	fastify.get("/", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "sites.read");
+		const allowedSiteIds = session.isAdmin ? undefined : session.siteIds;
+		if (session.automation) {
+			return { stats: await repository.getOverviewStats(allowedSiteIds) };
+		}
 		const logging = fastify.loggerManager.getRuntimeSettings();
 
 		return service.getOverview({
+			allowedSiteIds,
 			consolePath: joinPublicPath(
 				fastify.config.server.publicPath,
 				fastify.adminBootstrap.consolePath,

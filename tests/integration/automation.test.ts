@@ -2,8 +2,6 @@ import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it } from "vitest";
 import { runCli } from "../../src/cli/main";
 import {
-	adminGroups,
-	adminUserGroups,
 	adminUserSiteAccess,
 	adminUsers,
 	auditLogs,
@@ -62,20 +60,14 @@ async function setup() {
 				close: async () => {},
 			}),
 		});
-	async function grant(
-		write = false,
-		siteKey = site.siteKey,
-		username = "admin",
-	) {
+	async function grant(write = false, siteKey = site.siteKey) {
 		const result = await cli(
 			"create",
 			"--name",
 			"local",
 			"--site-key",
 			siteKey,
-			"--username",
-			username,
-			...(write ? ["--reply"] : []),
+			...(write ? ["--write"] : []),
 			"--yes",
 		);
 		expect(result.output.stderr).toEqual([]);
@@ -133,7 +125,7 @@ describe("automation comments", () => {
 		).toBe(401);
 		expect((await readonly.reply(row.id, row.updatedAt)).statusCode).toBe(403);
 		const listed = JSON.parse((await cli("list")).output.stdout[0]);
-		expect(listed).toMatchObject([{ id: readonly.id, allowReply: false }]);
+		expect(listed).toMatchObject([{ id: readonly.id, readOnly: true }]);
 		expect(listed[0]).not.toHaveProperty("tokenHash");
 		expect(JSON.stringify(listed)).not.toContain(readonly.token);
 		expect((await cli("revoke", readonly.id, "--yes")).exitCode).toBe(0);
@@ -144,36 +136,33 @@ describe("automation comments", () => {
 			.set({ expiresAt: "2020-01-01T00:00:00.000Z" })
 			.where(eq(automationTokens.id, expired.id));
 		expect((await expired.reply(row.id, row.updatedAt)).statusCode).toBe(401);
-		await app.siteRegistry.seedSiteFromTemplate(db, {
+		const otherSite = await app.siteRegistry.seedSiteFromTemplate(db, {
 			siteKey: "other",
 			name: "Other",
 			allowedOrigins: ["http://localhost:4322"],
 		});
+		const args = ["create", "--name", "local", "--site-key", "other", "--yes"];
+		expect((await cli(...args)).exitCode).not.toBe(0);
+		const [user] = await db
+			.select()
+			.from(adminUsers)
+			.where(eq(adminUsers.isAgent, true));
+		await db
+			.insert(adminUserSiteAccess)
+			.values({ userId: user.id, siteId: otherSite.id });
+		for (const invalid of [
+			["--username", "admin"],
+			["--reply"],
+			["--instance"],
+		]) {
+			expect((await cli(...args, ...invalid)).exitCode).not.toBe(0);
+		}
 		const other = await grant(true, "other");
 		expect((await other.get()).json().items).toEqual([]);
 		expect((await other.get("/question")).statusCode).toBe(404);
 		expect((await other.reply(row.id, row.updatedAt)).statusCode).toBe(404);
 
-		const [group] = await db
-			.select()
-			.from(adminGroups)
-			.where(eq(adminGroups.key, "site_moderator"));
-		const [user] = await db
-			.insert(adminUsers)
-			.values({
-				username: "helper",
-				displayName: "Helper",
-				email: "helper@example.test",
-				passwordHash: "unused",
-			})
-			.returning();
-		await db
-			.insert(adminUserGroups)
-			.values({ userId: user.id, groupId: group.id });
-		await db
-			.insert(adminUserSiteAccess)
-			.values({ userId: user.id, siteId: site.id });
-		const helper = await grant(true, site.siteKey, user.username);
+		const helper = await grant(true, site.siteKey);
 		expect((await helper.get()).json().items).toHaveLength(1);
 		await db
 			.update(adminUsers)

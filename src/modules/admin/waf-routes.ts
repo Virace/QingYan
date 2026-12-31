@@ -17,7 +17,7 @@ export const adminWafRoutes: FastifyPluginAsync = async (fastify) => {
 	);
 	const repository = new WafSyncRepository(fastify.db);
 	fastify.get("/", async (request) => {
-		const session = await sessions.requireSession(request);
+		const session = await sessions.requireActor(request);
 		const parsed = z
 			.object({
 				siteKey: z.string().min(1),
@@ -45,14 +45,18 @@ export const adminWafRoutes: FastifyPluginAsync = async (fastify) => {
 			evidence:
 				(await fastify.wafRuntime?.evidenceStatus(site.siteKey)) ?? null,
 			capabilities: {
-				retry: session.permissions.includes("blacklist.create"),
-				release: session.permissions.includes("blacklist.delete"),
+				retry:
+					!session.automation?.readOnly &&
+					session.permissions.includes("blacklist.create"),
+				release:
+					!session.automation?.readOnly &&
+					session.permissions.includes("blacklist.delete"),
 			},
 		};
 	});
 	for (const action of ["retry", "resume", "release"] as const)
 		fastify.post(`/:id/${action}`, async (request) => {
-			const session = await sessions.requireSession(request);
+			const session = await sessions.requireActor(request);
 			const params = z
 				.object({ id: z.string().min(1).max(200) })
 				.safeParse(request.params);

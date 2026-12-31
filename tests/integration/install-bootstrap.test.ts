@@ -60,6 +60,31 @@ describe("PostgreSQL installation", () => {
 			await fixture.cleanup();
 		}
 	});
+	it("rejects the assistant username before creating an initial administrator", async () => {
+		const fixture = await createLifecycleFixture({ empty: true });
+		const app = buildInstallApp({ minimalConfig: fixture.minimalConfig });
+		try {
+			const payload = installPayload(fixture.databaseUrl);
+			payload.admin.username = "assistant";
+			const response = await app.inject({
+				method: "POST",
+				url: installPath,
+				payload,
+			});
+			expect(response.statusCode).toBe(400);
+			expect(existsSync(fixture.configPath)).toBe(false);
+			expect(
+				(
+					await fixture.pool.query(
+						"SELECT tablename FROM pg_tables WHERE schemaname='public'",
+					)
+				).rows,
+			).toEqual([]);
+		} finally {
+			await app.close();
+			await fixture.cleanup();
+		}
+	});
 	it.each([
 		undefined,
 		"invalid",
@@ -109,14 +134,35 @@ describe("PostgreSQL installation", () => {
 			const config = await loadConfig(fixture.configPath, {});
 			expect(config.database.url).toBe(fixture.databaseUrl);
 			const users = await fixture.pool.query(
-				"SELECT username,password_hash,is_initial_admin FROM admin_users",
+				"SELECT username,password_hash,is_initial_admin,is_agent,display_name,agent_badge,agent_email FROM admin_users ORDER BY is_agent",
 			);
-			expect(users.rows).toHaveLength(1);
+			expect(users.rows).toHaveLength(2);
 			expect(users.rows[0]).toMatchObject({
 				username: "admin",
 				is_initial_admin: true,
+				is_agent: false,
 			});
 			expect(users.rows[0].password_hash).not.toBe("adminadmin");
+			expect(users.rows[1]).toMatchObject({
+				username: "assistant",
+				is_initial_admin: false,
+				is_agent: true,
+				display_name: "小助手",
+				agent_badge: "助手",
+				agent_email: null,
+			});
+			expect(
+				(
+					await fixture.pool.query(
+						`SELECT g.key,s.site_key FROM admin_users u
+				JOIN admin_user_groups ug ON ug.user_id=u.id JOIN admin_groups g ON g.id=ug.group_id
+				JOIN admin_user_site_access a ON a.user_id=u.id JOIN sites s ON s.id=a.site_id WHERE u.is_agent`,
+					)
+				).rows,
+			).toEqual([{ key: "site_moderator", site_key: "default" }]);
+			expect(
+				(await fixture.pool.query("SELECT id FROM automation_tokens")).rows,
+			).toEqual([]);
 			expect(
 				(await fixture.pool.query("SELECT site_key FROM sites")).rows,
 			).toEqual([{ site_key: "default" }]);

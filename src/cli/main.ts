@@ -10,6 +10,7 @@ import {
 	createAutomationToken,
 	listAutomationTokens,
 	revokeAutomationToken,
+	rotateAutomationToken,
 } from "../modules/automation/tokens";
 import { FullBackupService } from "../modules/backup/full-backup-service";
 import { RestoreService } from "../modules/backup/restore-service";
@@ -22,6 +23,7 @@ import {
 } from "../modules/ops/update-check-service";
 import { PageRegistryService } from "../modules/page-registry/service";
 import { SystemdServiceController } from "../modules/service-control/systemd-service";
+import { AppError } from "../modules/shared/errors";
 import { resolvePartialUpgradeMarkerPath } from "../modules/upgrade/partial-marker";
 import { UpgradeService } from "../modules/upgrade/upgrade-service";
 import {
@@ -63,9 +65,14 @@ function parseArgs(args: string[]): ParsedArgs {
 			continue;
 		}
 		const name = arg.slice(2);
+		if (positionals[0] === "automation" && flags.has(name)) {
+			throw new Error("请勿重复传入令牌选项。");
+		}
 		if (
 			name === "yes" ||
 			name === "reply" ||
+			name === "write" ||
+			name === "instance" ||
 			name === "dry-run" ||
 			name === "help" ||
 			name === "recover" ||
@@ -122,9 +129,12 @@ function cliUsage(): string[] {
 		"  qyctl info",
 		"  qyctl admin repass [password]",
 		"  qyctl admin entrance [path]",
-		"  qyctl automation create --site-key <key> --username <user> --name <label> [--days <1-365>] [--reply] --yes",
+		"  qyctl automation create (--site-key <key> | --instance) --name <label> [--days <1-365>] [--write] --yes",
 		"  qyctl automation list",
+		"  qyctl automation rotate <id> [--days <1-365>] --yes",
 		"  qyctl automation revoke <id> --yes",
+		"  助手令牌默认只读、有效 30 天。--write 允许按角色修改数据，--instance 覆盖整个实例。",
+		"  持有可写令牌的程序可在你不知情时执行操作。换发保留范围和读写模式，原令牌立即失效。",
 		"  qyctl backup <file> --yes",
 		"  qyctl restore <file> --dry-run | --yes --target-config <file> --output-config <file>",
 		"  qyctl upgrade [--dry-run] [--yes]",
@@ -248,36 +258,84 @@ async function commandAutomation(
 	deps: Required<CliDeps>,
 ): Promise<number> {
 	const [, action, id] = parsed.positionals;
-	if (action !== "list" && action !== "create" && action !== "revoke")
-		throw new Error("Usage: qyctl automation <create|list|revoke>");
+	if (
+		action !== "list" &&
+		action !== "create" &&
+		action !== "rotate" &&
+		action !== "revoke"
+	)
+		throw new Error("Usage: qyctl automation <create|list|rotate|revoke>");
+	if (parsed.flags.has("username") || parsed.flags.has("reply")) {
+		throw new Error(
+			"不再支持 --username 或 --reply。令牌仅签发给助手，--write 会授予角色范围内的全部写权限。",
+		);
+	}
 	if (
 		action !== "list" &&
 		(!hasFlag(parsed, "yes") || hasFlag(parsed, "dry-run"))
 	)
-		throw new Error("请用 --yes 确认签发或撤销令牌。");
+		throw new Error(
+			"持有可写令牌的程序可直接修改数据。请核对授权后用 --yes 确认签发、换发或撤销。",
+		);
+	const allowed = {
+		list: ["config"],
+		create: ["config", "yes", "site-key", "instance", "name", "days", "write"],
+		rotate: ["config", "yes", "days"],
+		revoke: ["config", "yes"],
+	};
+	if ([...parsed.flags.keys()].some((key) => !allowed[action].includes(key))) {
+		throw new Error("不支持该令牌选项，请查看 qyctl automation --help。");
+	}
+	if (action === "rotate" || action === "revoke") {
+		if (!id || parsed.positionals.length !== 3)
+			throw new Error("请指定一枚令牌的 ID。");
+	} else if (parsed.positionals.length !== 2) {
+		throw new Error("请检查令牌命令参数。");
+	}
+	const siteKey = flagString(parsed, "site-key")?.trim();
+	const name = flagString(parsed, "name")?.trim();
+	if (
+		action === "create" &&
+		(!name ||
+			siteKey === "" ||
+			Boolean(siteKey) === hasFlag(parsed, "instance"))
+	) {
+		throw new Error(
+			"请指定 --name，并在 --site-key 和 --instance 中选择一个授权范围。",
+		);
+	}
+	const days = flagString(parsed, "days") ?? "30";
+	if (!/^\d{1,3}$/.test(days) || Number(days) < 1 || Number(days) > 365) {
+		throw new Error("有效期必须为 1 到 365 天的整数。");
+	}
 	await withRuntime(parsed, deps, async ({ db }) => {
-		if (action === "list") {
-			deps.output.stdout.push(
-				JSON.stringify(await listAutomationTokens(db), null, 2),
-			);
-		} else if (action === "revoke") {
-			if (!id) throw new Error("Usage: qyctl automation revoke <id> --yes");
-			await revokeAutomationToken(db, id);
-			deps.output.stdout.push("令牌已撤销。");
-		} else {
-			const siteKey = flagString(parsed, "site-key");
-			const username = flagString(parsed, "username");
-			const name = flagString(parsed, "name");
-			if (!siteKey || !username || !name || id)
-				throw new Error("签发时请指定 --site-key、--username 和 --name。");
-			const result = await createAutomationToken(db, {
-				siteKey,
-				username,
-				name,
-				days: Number(flagString(parsed, "days") ?? 30),
-				allowReply: hasFlag(parsed, "reply"),
-			});
-			deps.output.stdout.push(JSON.stringify(result));
+		try {
+			if (action === "list") {
+				deps.output.stdout.push(
+					JSON.stringify(await listAutomationTokens(db), null, 2),
+				);
+			} else if (action === "revoke" && id) {
+				await revokeAutomationToken(db, id);
+				deps.output.stdout.push("令牌已撤销。");
+			} else {
+				const options = {
+					days: Number(days),
+					acknowledgeRisk: hasFlag(parsed, "yes"),
+				};
+				const result =
+					action === "rotate" && id
+						? await rotateAutomationToken(db, id, options)
+						: await createAutomationToken(db, {
+								...options,
+								siteKey: siteKey ?? null,
+								name: name ?? "",
+								readOnly: !hasFlag(parsed, "write"),
+							});
+				deps.output.stdout.push(JSON.stringify(result));
+			}
+		} catch (error) {
+			if (error instanceof AppError) throw error;
+			throw new Error("令牌操作失败，请检查数据库连接和升级状态。");
 		}
 	});
 	return 0;
@@ -339,7 +397,7 @@ async function commandUpgrade(
 		currentApplicationVersion: readPackageVersion(),
 		partialUpgradeMarkerPath: resolvePartialUpgradeMarkerPath(configPath),
 	});
-	const state = await service.publicState();
+	const state = await service.publicState({ includeAgentTokenLabels: true });
 	if (hasFlag(parsed, "recover")) {
 		if (!hasFlag(parsed, "yes"))
 			throw new Error("UPGRADE_CONFIRMATION_REQUIRED");

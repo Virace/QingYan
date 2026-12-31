@@ -26,6 +26,7 @@ import { InvalidRequestError, ResourceNotFoundError } from "../shared/errors";
 import { resolvePublicPageUrl } from "../shared/page-url";
 
 export const listQuery = z.strictObject({
+	siteKey: z.string().min(1).optional(),
 	status: z.enum(["approved", "pending"]).default("approved"),
 	unhandled: z.enum(["true", "false"]).default("false"),
 	limit: z.coerce.number().int().min(1).max(50).default(20),

@@ -28,18 +28,7 @@ import { Select, SelectItem } from "@/components/ui/select";
 
 import { EmptyState } from "../shared/admin-ui";
 import { useAdminConfirmDialog } from "../shared/confirm-dialog";
-
-const groupOptions: Array<{ key: AdminGroupKey; label: string }> = [
-	{ key: "site_admin", label: "站点管理员" },
-	{ key: "site_moderator", label: "站点评论管理员" },
-	{ key: "admin", label: "管理员" },
-];
-
-function groupLabel(groupKey: AdminGroupKey) {
-	return (
-		groupOptions.find((group) => group.key === groupKey)?.label ?? groupKey
-	);
-}
+import { groupLabel, groupOptions, SiteKeyPicker } from "../shared/user-access";
 
 function statusLabel(status: AdminUser["status"]) {
 	if (status === "active") {
@@ -49,43 +38,6 @@ function statusLabel(status: AdminUser["status"]) {
 		return "停用";
 	}
 	return "已删除";
-}
-
-function toggleSiteKey(current: string[], siteKey: string, checked: boolean) {
-	return checked
-		? Array.from(new Set([...current, siteKey]))
-		: current.filter((key) => key !== siteKey);
-}
-
-function SiteKeyPicker({
-	siteOptions,
-	siteKeys,
-	onChange,
-}: {
-	siteOptions: Array<{ siteKey: string; name: string }>;
-	siteKeys: string[];
-	onChange: (siteKeys: string[]) => void;
-}) {
-	return (
-		<div className="grid gap-2 rounded-md border p-3">
-			<p className="text-sm font-medium">站点授权</p>
-			{siteOptions.map((site) => (
-				<label key={site.siteKey} className="flex items-center gap-2 text-sm">
-					<input
-						type="checkbox"
-						checked={siteKeys.includes(site.siteKey)}
-						onChange={(event) =>
-							onChange(
-								toggleSiteKey(siteKeys, site.siteKey, event.target.checked),
-							)
-						}
-					/>
-					<span>{site.name}</span>
-					<span className="text-xs text-muted-foreground">{site.siteKey}</span>
-				</label>
-			))}
-		</div>
-	);
 }
 
 export function UsersPage({

@@ -26,7 +26,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	const service = new AdminUsersService(fastify.db, fastify.security);
 
 	fastify.get("/users", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "users.read");
 		const parsed = adminUsersQuerySchema.safeParse(request.query);
 		if (!parsed.success) {
@@ -38,7 +38,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/users", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "users.create");
 		const parsed = adminUserCreateBodySchema.safeParse(request.body);
 		if (!parsed.success) {
@@ -53,7 +53,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.patch("/users/:userId", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "users.update");
 		const parsedParams = adminUserParamsSchema.safeParse(request.params);
 		const parsedBody = adminUserPatchBodySchema.safeParse(request.body);
@@ -75,7 +75,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/users/:userId/reset-password", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "users.reset_password");
 		const parsedParams = adminUserParamsSchema.safeParse(request.params);
 		const parsedBody = adminUserResetPasswordBodySchema.safeParse(request.body);
@@ -97,7 +97,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/users/:userId/revoke-sessions", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "users.update");
 		const parsedParams = adminUserParamsSchema.safeParse(request.params);
 		const parsedBody = adminUserRevokeSessionsBodySchema.safeParse(
@@ -121,7 +121,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.delete("/users/:userId", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "users.delete");
 		const parsedParams = adminUserParamsSchema.safeParse(request.params);
 		if (!parsedParams.success) {
@@ -136,7 +136,7 @@ export const adminUsersRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/groups", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		requirePermission(session, "groups.read");
 		return service.listGroups();
 	});

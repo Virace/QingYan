@@ -18,6 +18,8 @@ interface PresenterCommentInput {
 	staffUserEmail?: string | null;
 	staffUserWebsite?: string | null;
 	staffUserAvatarUrl?: string | null;
+	staffUserIsAgent?: boolean;
+	staffUserAgentBadge?: string | null;
 	authorIp?: string | null;
 	authorUserAgent?: string | null;
 	authorIpCountry?: string | null;
@@ -187,7 +189,9 @@ export function presentComments(
 				shouldUseCurrentStaffProfile && comment.staffUserAvatarUrl
 					? comment.staffUserAvatarUrl
 					: buildExternalAvatarUrl({
-							enabled: options?.avatar?.external.enabled ?? false,
+							enabled:
+								!comment.staffUserIsAgent &&
+								!!options?.avatar?.external.enabled,
 							email: displayEmail,
 							baseUrl:
 								options?.avatar?.external.baseUrl ??
@@ -197,9 +201,12 @@ export function presentComments(
 							query: options?.avatar?.external.query ?? "s=80&d=404&r=g",
 						}),
 		};
-		if (isVerifiedAuthor && verifiedAuthor?.badgeLabel) {
+		const badgeLabel = comment.staffUserIsAgent
+			? comment.staffUserAgentBadge
+			: verifiedAuthor?.badgeLabel;
+		if (isVerifiedAuthor && badgeLabel) {
 			author.badge = {
-				label: verifiedAuthor.badgeLabel,
+				label: badgeLabel,
 			};
 		}
 		const node: Record<string, unknown> = {

@@ -19,12 +19,15 @@ import {
 import { hashCommentEmail, renderCommentHtml } from "../shared/comment-content";
 import { assertCommentInputLimits } from "../shared/comment-input-limits";
 import { AppError } from "../shared/errors";
-import { requireCommentAccount } from "./account-identity";
+import { requireCommentAccount, staffCommentProfile } from "./account-identity";
 import type { CommentMetadataSnapshot } from "./metadata/resolver";
 import type { ModerationReviewResult } from "./moderation-service";
 import type { CommentStatus } from "./moderation-types";
 import { assertReplyAllowed, getReplyTarget } from "./reply-policy";
 import type { CommentAuthorIdentity } from "./verified-author";
+
+// 同一毫秒内也可能连续审核、投票或回复，旧清单的版本不能再次生效。
+export const nextCommentVersion = sql`greatest(clock_timestamp(), ${comments.updatedAt} + interval '1 microsecond')`;
 
 export type CaptchaAction = "comment_create" | "comment_vote" | "page_like";
 export type CaptchaAuthorization = { sessionId: string; reservationId: string };
@@ -371,6 +374,15 @@ export class CommentsWriteRepository {
 				input.actorUserId,
 				target.siteId,
 			);
+			if (account.isAgent && !input.automation)
+				throw new AppError(
+					403,
+					"AUTOMATION_AUTH_REQUIRED",
+					"助手回复需要使用自动化令牌。",
+				);
+			const agentProfile = account.isAgent
+				? staffCommentProfile(account)
+				: undefined;
 			const requestHash = hashJson([
 				parentCommentId,
 				input.contentRaw,
@@ -389,7 +401,12 @@ export class CommentsWriteRepository {
 							"IDEMPOTENCY_KEY_CONFLICT",
 							"此操作已用于其他回复，请重新提交。",
 						);
-					return { target, commentId: existing.replyId, replayed: true };
+					return {
+						target,
+						commentId: existing.replyId,
+						replayed: true,
+						agentProfile,
+					};
 				}
 			}
 			await assertReplyAllowed(
@@ -414,7 +431,8 @@ export class CommentsWriteRepository {
 					authorIdentity: "staff",
 					authorUserId: account.id,
 					authorName: account.displayName,
-					authorEmail: account.email || undefined,
+					// 助手的联系邮箱可能由站长共享，不能用作访客归属、头像或订阅地址。
+					authorEmail: account.isAgent ? undefined : account.email || undefined,
 					authorWebsite: account.website || undefined,
 					contentRaw: input.contentRaw,
 					status: "approved",
@@ -433,7 +451,7 @@ export class CommentsWriteRepository {
 				await tx
 					.insert(commentReplyOperations)
 					.values({ keyHash, requestHash, replyId: commentId });
-			return { target, commentId, replayed: false };
+			return { target, commentId, replayed: false, agentProfile };
 		});
 	}
 
@@ -555,7 +573,7 @@ export class CommentsWriteRepository {
 					.update(comments)
 					.set({
 						replyCount: sql`${comments.replyCount} + 1`,
-						updatedAt: nowIso,
+						updatedAt: nextCommentVersion,
 					})
 					.where(eq(comments.id, input.parentCommentId));
 			}
@@ -625,7 +643,7 @@ export class CommentsWriteRepository {
 						input.choice === "down"
 							? sql`${comments.voteDownCount} + 1`
 							: sql`${comments.voteDownCount}`,
-					updatedAt: new Date().toISOString(),
+					updatedAt: nextCommentVersion,
 				})
 				.where(eq(comments.id, input.commentId))
 				.returning();
@@ -649,7 +667,7 @@ export class CommentsWriteRepository {
 					input.choice === "down"
 						? sql`${comments.voteDownCount} + 1`
 						: sql`${comments.voteDownCount}`,
-				updatedAt: new Date().toISOString(),
+				updatedAt: nextCommentVersion,
 			})
 			.where(eq(comments.id, input.commentId))
 			.returning();

@@ -2,7 +2,10 @@ import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
 import { InvalidRequestError } from "../shared/errors";
 import { AdminTaskService } from "../tasks/admin-task-service";
-import { TaskEventLogRepository } from "../tasks/task-event-log-repository";
+import {
+	TaskEventLogRepository,
+	type TaskEventLogRecord,
+} from "../tasks/task-event-log-repository";
 import { AdminRepository } from "./repository";
 import { AdminSessionService } from "./session-service";
 
@@ -64,6 +67,19 @@ function parseParams<T>(schema: z.ZodType<T>, value: unknown): T {
 	return parsed.data;
 }
 
+// 即使是站点可见日志，原始消息和附带数据也可能包含上游错误或本机路径。
+function projectEvent(event: TaskEventLogRecord) {
+	return {
+		id: event.id,
+		taskRunId: event.taskRunId,
+		sequence: event.sequence,
+		stream: event.stream,
+		eventType: event.eventType,
+		level: event.level,
+		createdAt: event.createdAt,
+	};
+}
+
 export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	const adminRepository = new AdminRepository(fastify.db);
 	const sessionService = new AdminSessionService(
@@ -77,12 +93,12 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	const eventLogs = new TaskEventLogRepository(fastify.db);
 
 	fastify.get("/definitions", async (request) => {
-		await sessionService.requireSession(request);
-		return service.listDefinitions();
+		const session = await sessionService.requireActor(request);
+		return service.listDefinitions(session);
 	});
 
 	fastify.get("/scheduled", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		return service.listScheduled(
 			session,
 			parseParams(scheduledQuerySchema, request.query ?? {}),
@@ -90,7 +106,7 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/audit", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		return service.listAudit(
 			session,
 			parseParams(listQuerySchema, request.query ?? {}),
@@ -98,7 +114,7 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/deleted-snapshots", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		return service.listDeletedSnapshots(
 			session,
 			parseParams(listQuerySchema, request.query ?? {}),
@@ -106,13 +122,13 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/deleted-snapshots/:id", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
 		return service.getDeletedSnapshot(id, session);
 	});
 
 	fastify.post("/scheduled", async (request, reply) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const created = await service.createScheduled(
 			request.body as Record<string, unknown>,
 			session,
@@ -122,13 +138,13 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/scheduled/:id", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
 		return service.getScheduled(id, session);
 	});
 
 	fastify.patch("/scheduled/:id", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
 		return service.updateScheduled(
 			id,
@@ -139,9 +155,9 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.delete("/scheduled/:id", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
-		const parsed = deleteSchema.parse(request.body ?? {});
+		const parsed = parseParams(deleteSchema, request.body ?? {});
 		return service.deleteScheduled(
 			id,
 			parsed?.reason ?? null,
@@ -151,7 +167,7 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/scheduled/:id/run", async (request, reply) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
 		const run = await service.runScheduled(
 			id,
@@ -162,15 +178,15 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/scheduled/:id/enable", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
 		return service.enableScheduled(id, session, request.context?.requestId);
 	});
 
 	fastify.post("/scheduled/:id/disable", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
-		const body = disableSchema.parse(request.body ?? {});
+		const body = parseParams(disableSchema, request.body ?? {});
 		return service.disableScheduled(
 			id,
 			body.reason,
@@ -180,9 +196,9 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/scheduled/:id/transfer-owner", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(idParamsSchema, request.params);
-		const body = transferOwnerSchema.parse(request.body);
+		const body = parseParams(transferOwnerSchema, request.body);
 		return service.transferOwner(
 			id,
 			body.ownerUserId,
@@ -192,8 +208,8 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.post("/owners/reconcile", async (request) => {
-		const session = await sessionService.requireSession(request);
-		const body = ownerReconcileSchema.parse(request.body);
+		const session = await sessionService.requireActor(request);
+		const body = parseParams(ownerReconcileSchema, request.body);
 		return service.reconcileOwner(
 			body.ownerUserId,
 			body.reason,
@@ -203,50 +219,56 @@ export const adminTasksRoutes: FastifyPluginAsync = async (fastify) => {
 	});
 
 	fastify.get("/runs", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const query = parseParams(runsQuerySchema, request.query ?? {});
 		return service.listRuns(session, query);
 	});
 
 	fastify.get("/runs/:id", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(runIdParamsSchema, request.params);
 		return service.getRun(id, session);
 	});
 
 	fastify.get("/runs/:id/events", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(runIdParamsSchema, request.params);
 		await service.assertCanViewRunLogs(id, session);
-		return eventLogs.listForRun({
+		const page = await eventLogs.listForRun({
 			taskRunId: id,
 			limit: 100,
 			offset: 0,
-			includePrivate: true,
+			includePrivate: !session.automation,
 		});
+		return session.automation
+			? { ...page, items: page.items.map(projectEvent) }
+			: page;
 	});
 
 	fastify.get("/runs/:id/logs", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(runIdParamsSchema, request.params);
-		const query = logsQuerySchema.parse(request.query ?? {});
+		const query = parseParams(logsQuerySchema, request.query ?? {});
 		await service.assertCanViewRunLogs(id, session);
-		return eventLogs.listForRunAfter({
+		const page = await eventLogs.listForRunAfter({
 			taskRunId: id,
 			afterSequence: query.afterSequence,
 			limit: query.limit,
-			includePrivate: true,
+			includePrivate: !session.automation,
 		});
+		return session.automation
+			? { ...page, items: page.items.map(projectEvent) }
+			: page;
 	});
 
 	fastify.post("/runs/:id/cancel", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(runIdParamsSchema, request.params);
 		return service.cancelRun(id, session, request.context?.requestId);
 	});
 
 	fastify.post("/runs/:id/retry", async (request) => {
-		const session = await sessionService.requireSession(request);
+		const session = await sessionService.requireActor(request);
 		const { id } = parseParams(runIdParamsSchema, request.params);
 		return service.retryRun(id, session, request.context?.requestId);
 	});

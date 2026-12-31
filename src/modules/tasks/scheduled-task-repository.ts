@@ -17,6 +17,7 @@ import {
 
 import type { DatabaseExecutor } from "../../db/client";
 import { scheduledTaskDeletedSnapshots, scheduledTasks } from "../../db/schema";
+import { agentMayExecuteTask } from "./agent-task-access";
 import {
 	type ProtectedTaskPolicy,
 	parseProtectedTaskPolicy,
@@ -381,6 +382,7 @@ export class ScheduledTaskRepository {
 			access: {
 				isGlobalAdmin: boolean;
 				isSiteAdmin: boolean;
+				ownerOnly?: boolean;
 				userId: number;
 				siteIds: number[];
 				canManageProtected: boolean;
@@ -416,6 +418,9 @@ export class ScheduledTaskRepository {
 			access.isGlobalAdmin
 				? undefined
 				: inArray(scheduledTasks.siteId, access.siteIds),
+			access.ownerOnly
+				? eq(scheduledTasks.ownerUserId, access.userId)
+				: undefined,
 			input.type ? eq(scheduledTasks.type, input.type) : undefined,
 			input.status ? eq(scheduledTasks.lastStatus, input.status) : undefined,
 			input.scopeKind
@@ -496,6 +501,19 @@ export class ScheduledTaskRepository {
 				.for("update", { skipLocked: true });
 			if (!row || (row.claimExpiresAt && row.claimExpiresAt > input.nowIso))
 				return null;
+			if (!(await agentMayExecuteTask(tx, serializeScheduledTask(row)))) {
+				await tx
+					.update(scheduledTasks)
+					.set({
+						enabled: false,
+						disabledReason: "agent_access_revoked",
+						claimWorkerId: null,
+						claimExpiresAt: null,
+						updatedAt: input.nowIso,
+					})
+					.where(eq(scheduledTasks.id, id));
+				return null;
+			}
 			const [claimed] = await tx
 				.update(scheduledTasks)
 				.set({

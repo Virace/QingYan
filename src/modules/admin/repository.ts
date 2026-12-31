@@ -35,8 +35,10 @@ import {
 import { enqueueCommentNotificationIntent } from "../notifications/comment-notification-intent";
 import { requireCommentAccount } from "../comments/account-identity";
 import { AbuseRepository } from "../comments/abuse-repository";
+import { AppError } from "../shared/errors";
 import { buildExternalAvatarUrl } from "../comments/gravatar";
 import type { CommentStatus } from "../comments/moderation-types";
+import { nextCommentVersion } from "../comments/write-repository";
 import { NotificationChannelConfigsRepository } from "../notifications/channel-configs-repository";
 import {
 	type SiteNotificationEventInput,
@@ -425,7 +427,9 @@ export class AdminRepository {
 		return this.db.select().from(sites);
 	}
 
-	public async getOverviewStats() {
+	public async getOverviewStats(allowedSiteIds?: number[]) {
+		const commentSite =
+			allowedSiteIds && inArray(comments.siteId, allowedSiteIds);
 		const [
 			siteTotal,
 			pageTotal,
@@ -439,20 +443,19 @@ export class AdminRepository {
 				.select({
 					value: count(),
 				})
-				.from(sites),
+				.from(sites)
+				.where(allowedSiteIds && inArray(sites.id, allowedSiteIds)),
 			this.db
 				.select({
 					value: count(),
 				})
 				.from(pageThreads)
-				.where(eq(pageThreads.kind, "public")),
-			this.db
-				.select({
-					value: count(),
-				})
-				.from(comments)
-				.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
-				.where(and(isNull(comments.deletedAt), eq(pageThreads.kind, "public"))),
+				.where(
+					and(
+						eq(pageThreads.kind, "public"),
+						allowedSiteIds && inArray(pageThreads.siteId, allowedSiteIds),
+					),
+				),
 			this.db
 				.select({
 					value: count(),
@@ -461,6 +464,20 @@ export class AdminRepository {
 				.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
 				.where(
 					and(
+						commentSite,
+						isNull(comments.deletedAt),
+						eq(pageThreads.kind, "public"),
+					),
+				),
+			this.db
+				.select({
+					value: count(),
+				})
+				.from(comments)
+				.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
+				.where(
+					and(
+						commentSite,
 						isNull(comments.deletedAt),
 						eq(comments.status, "pending"),
 						eq(pageThreads.kind, "public"),
@@ -473,18 +490,26 @@ export class AdminRepository {
 				.from(comments)
 				.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
 				.where(
-					and(isNotNull(comments.authorEmail), eq(pageThreads.kind, "public")),
+					and(
+						commentSite,
+						isNotNull(comments.authorEmail),
+						eq(pageThreads.kind, "public"),
+					),
 				),
 			this.db
 				.select({
 					value: count(),
 				})
-				.from(visitors),
+				.from(visitors)
+				.where(allowedSiteIds && inArray(visitors.siteId, allowedSiteIds)),
 			this.db
 				.select({
 					value: count(),
 				})
-				.from(blacklistRules),
+				.from(blacklistRules)
+				.where(
+					allowedSiteIds && inArray(blacklistRules.siteId, allowedSiteIds),
+				),
 		]);
 
 		return {
@@ -1570,7 +1595,7 @@ export class AdminRepository {
 		};
 	}
 
-	public async listSitesSummary() {
+	public async listSitesSummary(allowedSiteIds?: number[]) {
 		const rows = await this.db
 			.select({
 				siteId: sites.id,
@@ -1593,6 +1618,7 @@ export class AdminRepository {
 			})
 			.from(sites)
 			.innerJoin(siteSettings, eq(siteSettings.siteId, sites.id))
+			.where(allowedSiteIds && inArray(sites.id, allowedSiteIds))
 			.orderBy(sites.siteKey);
 
 		const siteIds = rows.map((row) => row.siteId);
@@ -1718,6 +1744,27 @@ export class AdminRepository {
 			.where(inArray(comments.id, commentIds));
 	}
 
+	public async lockCommentTargets(commentIds: string[]) {
+		return this.db
+			.select({
+				id: comments.id,
+				siteId: comments.siteId,
+				status: comments.status,
+				updatedAt: comments.updatedAt,
+			})
+			.from(comments)
+			.innerJoin(pageThreads, eq(pageThreads.id, comments.pageThreadId))
+			.where(
+				and(
+					inArray(comments.id, commentIds),
+					eq(pageThreads.kind, "public"),
+					isNull(comments.deletedAt),
+				),
+			)
+			.orderBy(asc(comments.id))
+			.for("update", { of: comments });
+	}
+
 	public async getCommentRequestMetadata(commentId: string) {
 		const [metadata] = await this.db
 			.select()
@@ -1741,24 +1788,32 @@ export class AdminRepository {
 			error?: string | null;
 		},
 	) {
-		const nowIso = new Date().toISOString();
-		await this.db
-			.update(commentRequestMetadata)
-			.set({
-				ipCountry: input.country,
-				ipRegion: input.region,
-				ipCity: input.city,
-				ipIsp: input.isp,
-				ipLocationRaw: input.raw,
-				ipLocationSource: input.source,
-				ipLocationDbHash: input.dbHash,
-				ipLocationUpdatedAt: nowIso,
-				ipLocationError: input.error,
-				updatedAt: nowIso,
-			})
-			.where(eq(commentRequestMetadata.commentId, commentId));
-
-		return this.getCommentRequestMetadata(commentId);
+		return this.db.transaction(async (tx) => {
+			const [comment] = await tx
+				.update(comments)
+				.set({ updatedAt: nextCommentVersion })
+				.where(and(eq(comments.id, commentId), isNull(comments.deletedAt)))
+				.returning({ id: comments.id });
+			if (!comment) return undefined;
+			const nowIso = new Date().toISOString();
+			const [metadata] = await tx
+				.update(commentRequestMetadata)
+				.set({
+					ipCountry: input.country,
+					ipRegion: input.region,
+					ipCity: input.city,
+					ipIsp: input.isp,
+					ipLocationRaw: input.raw,
+					ipLocationSource: input.source,
+					ipLocationDbHash: input.dbHash,
+					ipLocationUpdatedAt: nowIso,
+					ipLocationError: input.error,
+					updatedAt: nowIso,
+				})
+				.where(eq(commentRequestMetadata.commentId, commentId))
+				.returning();
+			return metadata;
+		});
 	}
 
 	public async updateComment(
@@ -1808,7 +1863,7 @@ export class AdminRepository {
 						input.contentRaw !== undefined
 							? renderCommentHtml(input.contentRaw)
 							: undefined,
-					updatedAt: nowIso,
+					updatedAt: nextCommentVersion,
 					...approval,
 				})
 				.where(eq(comments.id, commentId));
@@ -1902,7 +1957,7 @@ export class AdminRepository {
 			.update(comments)
 			.set({
 				status: "trash",
-				updatedAt: new Date().toISOString(),
+				updatedAt: nextCommentVersion,
 			})
 			.where(inArray(comments.id, existingIds));
 
@@ -1927,20 +1982,24 @@ export class AdminRepository {
 				.update(comments)
 				.set({
 					deletedAt: now,
-					updatedAt: now,
+					updatedAt: nextCommentVersion,
 				})
-				.where(and(eq(comments.id, commentId), isNull(comments.deletedAt)))
+				.where(
+					and(
+						eq(comments.id, commentId),
+						eq(comments.status, "trash"),
+						isNull(comments.deletedAt),
+					),
+				)
 				.returning();
-			if (!deletedComment) {
-				return new AdminRepository(transaction).getCommentById(commentId);
-			}
+			if (!deletedComment) return undefined;
 
 			if (deletedComment.parentId) {
 				await transaction
 					.update(comments)
 					.set({
 						replyCount: sql`GREATEST(${comments.replyCount} - 1, 0)`,
-						updatedAt: now,
+						updatedAt: nextCommentVersion,
 					})
 					.where(eq(comments.id, deletedComment.parentId));
 			}
@@ -1959,23 +2018,27 @@ export class AdminRepository {
 		});
 	}
 
-	public async clearTrash(siteId?: number) {
+	public async clearTrash(siteId?: number, commentIds?: string[]) {
 		const trashedComments = await this.db
-			.select()
+			.select({ id: comments.id })
 			.from(comments)
 			.where(
 				and(
 					eq(comments.status, "trash"),
 					isNull(comments.deletedAt),
 					siteId === undefined ? undefined : eq(comments.siteId, siteId),
+					commentIds === undefined
+						? undefined
+						: inArray(comments.id, commentIds),
 				),
 			);
 
+		let deletedCount = 0;
 		for (const comment of trashedComments) {
-			await this.permanentlyDeleteComment(comment.id);
+			if (await this.permanentlyDeleteComment(comment.id)) deletedCount++;
 		}
 
-		return trashedComments.length;
+		return deletedCount;
 	}
 
 	public async listBlacklist(input: {
@@ -2079,6 +2142,7 @@ export class AdminRepository {
 	}
 
 	public async deleteBlacklistRulesByTarget(input: {
+		targets?: Array<{ id: number; expectedCreatedAt: string }>;
 		siteId?: number;
 		targetType: "ip" | "email" | "visitor";
 		targetValue: string;
@@ -2088,26 +2152,50 @@ export class AdminRepository {
 			input.targetType === "email"
 				? input.targetValue.trim().toLowerCase()
 				: input.targetValue;
-		const rules = await this.db
-			.select()
-			.from(blacklistRules)
-			.where(
-				and(
-					input.siteId === undefined
-						? isNull(blacklistRules.siteId)
-						: eq(blacklistRules.siteId, input.siteId),
-					eq(blacklistRules.targetType, input.targetType),
-					eq(blacklistRules.targetValue, targetValue),
-					eq(blacklistRules.matchMode, input.matchMode),
-				),
-			);
-		if (rules.length === 0) {
-			return [];
-		}
+		return this.db.transaction(async (tx) => {
+			const rules = await tx
+				.select()
+				.from(blacklistRules)
+				.where(
+					and(
+						input.targets &&
+							inArray(
+								blacklistRules.id,
+								input.targets.map(({ id }) => id),
+							),
+						input.siteId === undefined
+							? isNull(blacklistRules.siteId)
+							: eq(blacklistRules.siteId, input.siteId),
+						eq(blacklistRules.targetType, input.targetType),
+						eq(blacklistRules.targetValue, targetValue),
+						eq(blacklistRules.matchMode, input.matchMode),
+					),
+				)
+				.orderBy(blacklistRules.id)
+				.for("update");
+			if (input.targets) {
+				const versions = new Map(
+					input.targets.map(({ id, expectedCreatedAt }) => [
+						id,
+						expectedCreatedAt,
+					]),
+				);
+				if (
+					rules.length !== input.targets.length ||
+					rules.some((rule) => versions.get(rule.id) !== rule.createdAt)
+				) {
+					throw new AppError(
+						409,
+						"BLACKLIST_SELECTION_CHANGED",
+						"黑名单规则已变化，请重新核对清单。",
+					);
+				}
+			}
 
-		for (const rule of rules) await this.deleteBlacklistRule(rule.id);
-
-		return rules;
+			const repository = new AdminRepository(tx);
+			for (const rule of rules) await repository.deleteBlacklistRule(rule.id);
+			return rules;
+		});
 	}
 
 	public async listAllowlistRules(input: {

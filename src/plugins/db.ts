@@ -4,6 +4,7 @@ import type { FastifyPluginAsync } from "fastify";
 import { createDatabaseClients } from "../db/client";
 import { resolveAdminBootstrap } from "../modules/admin/bootstrap-service";
 import { AdminIdentityService } from "../modules/admin/admin-identity-service";
+import { ensureAgentIdentity } from "../modules/automation/identity";
 import { IpRegionAutoUpdateScheduler } from "../modules/comments/metadata/ip-region-scheduler";
 import { CommentIpMaintenanceService } from "../modules/comments/metadata/comment-ip-maintenance-service";
 import { EmailReputationRepository } from "../modules/notifications/email-reputation-repository";
@@ -75,6 +76,7 @@ const dbPlugin: FastifyPluginAsync = async (fastify) => {
 			fastify.runtimeOptions.devMode.seed.site,
 		);
 	}
+	await ensureAgentIdentity(db);
 	await fastify.siteRegistry.loadFromDatabase(db);
 	const wafRuntime = await createWafRuntime(db);
 	fastify.decorate("wafRuntime", wafRuntime);

@@ -425,7 +425,7 @@ export class NotificationChainTestService {
 				authorIdentity: "staff",
 				status: "approved",
 				authorName: context.actor.displayName,
-				authorEmail: context.actor.email,
+				authorEmail: context.actor.isAgent ? null : context.actor.email,
 				contentRaw: "QingYan 评论通知链路测试：站点人员回复",
 				contentHtml: "<p>QingYan 评论通知链路测试：站点人员回复</p>",
 			});
@@ -692,6 +692,7 @@ export class NotificationChainTestService {
 		const [actor] = await this.db
 			.select({
 				id: adminUsers.id,
+				isAgent: adminUsers.isAgent,
 				email: adminUsers.email,
 				displayName: adminUsers.displayName,
 			})

@@ -3,6 +3,7 @@ import { LegacySqliteConfigError } from "../../config/load-config";
 import type { AppConfig } from "../../config/types";
 import { createDatabaseClients } from "../../db/client";
 import { getDatabaseMigrationState } from "../../db/migrations";
+import { describeAgentUpgrade } from "./agent-management";
 import {
 	type PartialUpgradeMarker,
 	readPartialUpgradeMarker,
@@ -26,6 +27,7 @@ export interface UpgradeDetectorInput {
 	currentApplicationVersion: string;
 	partialUpgradeMarkerPath?: string;
 	requiredApplicationUpgrades?: UpgradeApplicationStep[];
+	includeAgentTokenLabels?: boolean;
 	migrationDirectory?: string;
 }
 export function compareVersions(left: string, right: string): number {
@@ -225,6 +227,14 @@ export async function detectUpgradeRuntimeState(
 					"旧验证码会话与验证授权将失效，访客需要重新完成验证；新授权绑定站点与操作且只消费一次。",
 					"历史评论缺少可靠人工审核来源或批准时间时保留未知，不作为新后置审核的充分公开依据。",
 					"新增独立 IP 与短突发额度按默认策略生效，共享出口可在站点设置调整；本地处罚和已确认复犯状态持久保存。",
+				);
+			}
+			if (migrations.pending.includes("0003_agent_management.sql")) {
+				await describeAgentUpgrade(
+					clients.pool,
+					names,
+					plan,
+					input.includeAgentTokenLabels === true,
 				);
 			}
 			return { state: "upgrade_required", plan };

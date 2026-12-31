@@ -38,7 +38,9 @@ export class BackendUserNotificationRecipientsRepository {
 					eq(adminUserSiteAccess.siteId, input.siteId),
 				),
 			)
-			.where(eq(adminUsers.id, input.userId))
+			.where(
+				and(eq(adminUsers.isAgent, false), eq(adminUsers.id, input.userId)),
+			)
 			.limit(1);
 
 		return row;
@@ -71,6 +73,7 @@ export class BackendUserNotificationRecipientsRepository {
 			.where(
 				and(
 					inArray(adminUsers.id, input.userIds),
+					eq(adminUsers.isAgent, false),
 					eq(adminUsers.status, "active"),
 					isNull(adminUsers.deletedAt),
 					or(eq(adminGroups.key, "admin"), isNotNull(adminUserSiteAccess.id)),

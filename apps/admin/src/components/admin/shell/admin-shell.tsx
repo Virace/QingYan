@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	BadgeCheckIcon,
 	BookOpenIcon,
+	BotIcon,
 	FlagIcon,
 	GlobeIcon,
 	ListChecksIcon,
@@ -106,6 +107,10 @@ const UsersPage = lazyAdminPage<
 	{ isInitialAdmin: boolean; siteKey: string },
 	"UsersPage"
 >(() => import("../users/users-page"), "UsersPage");
+const AgentPage = lazyAdminPage<
+	{ siteKey: string; canReadSettings: boolean },
+	"AgentPage"
+>(() => import("../agent/agent-page"), "AgentPage");
 const ProfilePage = lazyAdminPage<object, "ProfilePage">(
 	() => import("../profile/profile-page"),
 	"ProfilePage",
@@ -130,6 +135,7 @@ export type AdminView =
 	| "tasks"
 	| "ops"
 	| "users"
+	| "agent"
 	| "profile"
 	| "settings"
 	| "system";
@@ -173,6 +179,7 @@ const navItems: Array<{
 	},
 	{ id: "sites", label: "站点", icon: GlobeIcon, permission: "sites.read" },
 	{ id: "users", label: "用户", icon: UserCogIcon, permission: "users.read" },
+	{ id: "agent", label: "Agent", icon: BotIcon, permission: "users.read" },
 	{
 		id: "tasks",
 		label: "任务",
@@ -391,6 +398,13 @@ export function AdminShell({ onLogout }: { onLogout: () => void }) {
 					<UsersPage
 						isInitialAdmin={Boolean(meQuery.data?.user.isInitialAdmin)}
 						siteKey={activeSiteKey}
+					/>
+				);
+			case "agent":
+				return (
+					<AgentPage
+						siteKey={activeSiteKey}
+						canReadSettings={permissions.includes("site_settings.read")}
 					/>
 				);
 			case "profile":

@@ -207,6 +207,7 @@ export function SettingsDraftActions({
 	totalDirtySections,
 	pending,
 	saveLabel,
+	saveDisabled = false,
 	onDiscard,
 	additionalChanges,
 }: {
@@ -214,6 +215,7 @@ export function SettingsDraftActions({
 	totalDirtySections: number;
 	pending: boolean;
 	saveLabel: string;
+	saveDisabled?: boolean;
 	onDiscard: () => void;
 	additionalChanges?: string;
 }) {
@@ -240,7 +242,7 @@ export function SettingsDraftActions({
 				>
 					放弃更改
 				</Button>
-				<Button type="submit" disabled={pending}>
+				<Button type="submit" disabled={pending || saveDisabled}>
 					{pending ? "正在保存" : saveLabel}
 				</Button>
 			</div>

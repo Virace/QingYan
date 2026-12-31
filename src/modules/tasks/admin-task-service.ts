@@ -9,7 +9,7 @@ import {
 	adminUsers,
 	auditLogs,
 } from "../../db/schema";
-import type { AuthenticatedAdminSession } from "../admin/session-service";
+import type { AdminActor } from "../admin/session-service";
 import { toValidationFields } from "../admin/validation-fields";
 import { BackendUserNotificationRecipientsRepository } from "../notifications/backend-user-recipients-repository";
 import { NotificationChannelConfigsRepository } from "../notifications/channel-configs-repository";
@@ -20,6 +20,7 @@ import {
 	ValidationFailedError,
 } from "../shared/errors";
 import type { SiteRegistry } from "../shared/site-registry";
+import { matchesTaskSite } from "./agent-task-access";
 import { createBuiltInTaskTypeRegistry } from "./built-in-task-types";
 import {
 	PageSourceRefreshPolicyService,
@@ -52,6 +53,7 @@ import {
 	canManageScheduledTask,
 	canRunScheduledTask,
 	canViewTaskLogs,
+	isSiteTaskAdmin,
 	projectDeletedSnapshotForSession,
 	projectScheduledTaskForSession,
 	projectTaskRunForSession,
@@ -108,9 +110,7 @@ export function projectSafeNotificationRun(
 	};
 }
 
-function toVisibilitySession(
-	session: AuthenticatedAdminSession,
-): TaskVisibilitySession {
+function toVisibilitySession(session: AdminActor): TaskVisibilitySession {
 	return {
 		userId: session.user.id,
 		groupKey: session.groupKey,
@@ -118,7 +118,20 @@ function toVisibilitySession(
 		isInitialAdmin: session.isInitialAdmin,
 		siteIds: session.siteIds,
 		permissions: session.permissions,
+		automation: session.automation,
 	};
+}
+
+export function projectTaskRunForActor(
+	run: TaskRunRecord,
+	session: AdminActor,
+) {
+	const projected = projectTaskRunForSession(run, {
+		session: toVisibilitySession(session),
+	});
+	return projected && run.category === "notification"
+		? projectSafeNotificationRun(run, projected)
+		: projected;
 }
 
 function validationField(path: string, message: string) {
@@ -186,26 +199,34 @@ export class AdminTaskService {
 		);
 	}
 
-	public listDefinitions() {
+	public listDefinitions(session: AdminActor) {
 		return {
-			items: this.registry.list().map((definition) => ({
-				type: definition.type,
-				label: definition.label,
-				description: definition.description,
-				category: definition.category,
-				scope: definition.scope,
-				permissions: definition.permissions,
-				defaultPayload: definition.defaultPayload,
-				defaultPolicy: definition.defaultPolicy,
-				schedule: definition.schedule,
-				dangerous: definition.dangerous ?? false,
-				reuse: definition.reuse,
-			})),
+			items: this.registry
+				.list()
+				.filter(
+					(definition) =>
+						!session.automation ||
+						session.isAdmin ||
+						definition.scope === "site",
+				)
+				.map((definition) => ({
+					type: definition.type,
+					label: definition.label,
+					description: definition.description,
+					category: definition.category,
+					scope: definition.scope,
+					permissions: definition.permissions,
+					defaultPayload: definition.defaultPayload,
+					defaultPolicy: definition.defaultPolicy,
+					schedule: definition.schedule,
+					dangerous: definition.dangerous ?? false,
+					reuse: session.automation ? undefined : definition.reuse,
+				})),
 		};
 	}
 
 	public async listScheduled(
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		input: TaskListQuery & {
 			type?: string;
 			status?: TaskRunStatus;
@@ -219,7 +240,8 @@ export class AdminTaskService {
 			searchTypes: this.searchTaskTypes(input.search),
 			access: {
 				isGlobalAdmin: session.isAdmin || session.isInitialAdmin,
-				isSiteAdmin: session.groupKey === "site_admin",
+				isSiteAdmin: isSiteTaskAdmin(visibilitySession),
+				ownerOnly: Boolean(session.automation && !session.isAdmin),
 				userId: session.user.id,
 				siteIds: session.siteIds,
 				canManageProtected:
@@ -245,7 +267,7 @@ export class AdminTaskService {
 		return { items, totalCount: result.totalCount };
 	}
 
-	public async getScheduled(id: string, session: AuthenticatedAdminSession) {
+	public async getScheduled(id: string, session: AdminActor) {
 		const task = await this.scheduledTasks.get(id);
 		if (!task) {
 			throw new ResourceNotFoundError(
@@ -268,7 +290,7 @@ export class AdminTaskService {
 
 	public async createScheduled(
 		input: ScheduledTaskWriteInput,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const normalized = this.validateWriteInput(input, session);
@@ -304,7 +326,7 @@ export class AdminTaskService {
 	public async updateScheduled(
 		id: string,
 		input: ScheduledTaskWriteInput,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const task = await this.getTaskForManage(id, session);
@@ -316,6 +338,17 @@ export class AdminTaskService {
 			taskId: task.id,
 		});
 		this.assertProtectedUpdateAllowed(task, input);
+		if (
+			session.automation &&
+			input.siteKey !== undefined &&
+			input.siteKey !== (task.siteId ? this.siteKeyForId(task.siteId) : null)
+		) {
+			throw new AppError(
+				403,
+				"TASK_SITE_BINDING_MISMATCH",
+				"任务不能更改所属站点。",
+			);
+		}
 		const merged = {
 			name: input.name ?? task.name,
 			description:
@@ -395,7 +428,7 @@ export class AdminTaskService {
 
 	public async runScheduled(
 		id: string,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const task = await this.getTaskForRun(id, session);
@@ -446,7 +479,7 @@ export class AdminTaskService {
 
 	public async createManualRun(
 		input: ManualTaskRunInput,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const definition = this.registry.get(input.type);
@@ -475,11 +508,6 @@ export class AdminTaskService {
 			);
 		}
 		const payload = parsedPayload.data as Record<string, unknown>;
-		await this.assertPageSourceRefreshAllowed({
-			type: definition.type,
-			siteKey: input.siteKey,
-			payload,
-		});
 		const payloadSiteKey =
 			typeof payload.siteKey === "string" ? payload.siteKey : input.siteKey;
 		const site =
@@ -499,6 +527,16 @@ export class AdminTaskService {
 		) {
 			throw new AppError(403, "ADMIN_SITE_ACCESS_REQUIRED", "没有该站点权限。");
 		}
+		this.assertAgentSiteBinding(session, {
+			type: definition.type,
+			siteId: site?.id ?? null,
+			payload,
+		});
+		await this.assertPageSourceRefreshAllowed({
+			type: definition.type,
+			siteKey: input.siteKey,
+			payload,
+		});
 		const run = await this.taskRuns.create({
 			type: definition.type,
 			category: definition.category,
@@ -539,7 +577,7 @@ export class AdminTaskService {
 	public async deleteScheduled(
 		id: string,
 		reason: string | null,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const task = await this.getTaskForManage(id, session);
@@ -567,7 +605,7 @@ export class AdminTaskService {
 
 	public async enableScheduled(
 		id: string,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const task = await this.getTaskForManage(id, session);
@@ -598,7 +636,7 @@ export class AdminTaskService {
 	public async disableScheduled(
 		id: string,
 		reason: string,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const task = await this.getTaskForManage(id, session);
@@ -630,7 +668,7 @@ export class AdminTaskService {
 	public async transferOwner(
 		id: string,
 		ownerUserId: number,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const task = await this.getTaskForManage(id, session);
@@ -665,7 +703,7 @@ export class AdminTaskService {
 	public async reconcileOwner(
 		ownerUserId: number,
 		reason: string,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		if (!session.isInitialAdmin && !session.isAdmin) {
@@ -705,7 +743,7 @@ export class AdminTaskService {
 	public async ensureAuthoritativePageSourceRefreshTask(input: {
 		siteKey: string;
 		sitemapUrls: string[];
-		session?: AuthenticatedAdminSession;
+		session?: AdminActor;
 		actorUserId?: number;
 		requestId?: string;
 		timeoutMs?: number;
@@ -739,7 +777,7 @@ export class AdminTaskService {
 
 	public async disableAuthoritativePageSourceRefreshTask(input: {
 		siteKey: string;
-		session?: AuthenticatedAdminSession;
+		session?: AdminActor;
 		actorUserId?: number;
 		requestId?: string;
 	}) {
@@ -765,7 +803,7 @@ export class AdminTaskService {
 	}
 
 	public async listRuns(
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		input: TaskListQuery & {
 			commentId?: string;
 			type?: string;
@@ -780,30 +818,20 @@ export class AdminTaskService {
 			subjectId: input.commentId,
 			allowedSiteIds:
 				session.isAdmin || session.isInitialAdmin ? undefined : session.siteIds,
+			ownerUserId:
+				session.automation && !session.isAdmin ? session.user.id : undefined,
 			searchTypes: this.searchTaskTypes(input.search),
 			safeNotificationSearch: true,
 			limit: input.limit ?? 200,
 			offset: input.offset ?? 0,
 		});
-		const visibilitySession = toVisibilitySession(session);
 		const items = result.items
-			.map((run) => {
-				const projected = projectTaskRunForSession(run, {
-					session: visibilitySession,
-				});
-				return projected && run.category === "notification"
-					? projectSafeNotificationRun(
-							run,
-							projected as unknown as Record<string, unknown>,
-							{ workflow: notificationWorkflowLabel(run) },
-						)
-					: projected;
-			})
+			.map((run) => projectTaskRunForActor(run, session))
 			.filter((item) => item !== null);
 		return { items, totalCount: result.totalCount };
 	}
 
-	public async getRun(id: string, session: AuthenticatedAdminSession) {
+	public async getRun(id: string, session: AdminActor) {
 		const run = await this.taskRuns.get(id);
 		if (!run) {
 			throw new ResourceNotFoundError("TASK_RUN_NOT_FOUND", "任务运行不存在。");
@@ -832,22 +860,18 @@ export class AdminTaskService {
 		);
 	}
 
-	public async assertCanViewRunLogs(
-		id: string,
-		session: AuthenticatedAdminSession,
-	) {
-		const run = await this.taskRuns.getRequired(id);
+	public async assertCanViewRunLogs(id: string, session: AdminActor) {
+		const run = await this.taskRuns.get(id);
+		if (!run) {
+			throw new ResourceNotFoundError("TASK_RUN_NOT_FOUND", "任务运行不存在。");
+		}
 		if (!canViewTaskLogs(run, toVisibilitySession(session))) {
 			throw new AppError(403, "TASK_LOG_ACCESS_DENIED", "没有任务日志权限。");
 		}
 		return run;
 	}
 
-	public async cancelRun(
-		id: string,
-		session: AuthenticatedAdminSession,
-		requestId?: string,
-	) {
+	public async cancelRun(id: string, session: AdminActor, requestId?: string) {
 		await this.assertCanMutateRun(id, session);
 		const cancelled = await this.taskRuns.cancel(id, {
 			code: "TASK_RUN_CANCELLED",
@@ -869,11 +893,7 @@ export class AdminTaskService {
 			: projected;
 	}
 
-	public async retryRun(
-		id: string,
-		session: AuthenticatedAdminSession,
-		requestId?: string,
-	) {
+	public async retryRun(id: string, session: AdminActor, requestId?: string) {
 		await this.assertCanMutateRun(id, session);
 		const runAfter = new Date().toISOString();
 		const retrying = await this.taskRuns.markRetrying(
@@ -904,14 +924,15 @@ export class AdminTaskService {
 			: projected;
 	}
 
-	public async listAudit(
-		session: AuthenticatedAdminSession,
-		input: TaskListQuery = {},
-	) {
+	public async listAudit(session: AdminActor, input: TaskListQuery = {}) {
 		const result = await new TaskAuditRepository(this.db).list({
 			...input,
 			allowedSiteIds:
 				session.isAdmin || session.isInitialAdmin ? undefined : session.siteIds,
+			actorId:
+				session.automation && !session.isAdmin
+					? String(session.user.id)
+					: undefined,
 			searchTypes: this.searchTaskTypes(input.search),
 		});
 		return {
@@ -944,7 +965,7 @@ export class AdminTaskService {
 	}
 
 	public async listDeletedSnapshots(
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		input: TaskListQuery = {},
 	) {
 		this.assertCanViewDeletedSnapshots(session);
@@ -968,10 +989,7 @@ export class AdminTaskService {
 			: [];
 	}
 
-	public async getDeletedSnapshot(
-		id: string,
-		session: AuthenticatedAdminSession,
-	) {
+	public async getDeletedSnapshot(id: string, session: AdminActor) {
 		this.assertCanViewDeletedSnapshots(session);
 		const snapshot = await this.scheduledTasks.getDeletedSnapshot(id);
 		if (!snapshot) {
@@ -1028,11 +1046,16 @@ export class AdminTaskService {
 	private requireTaskPermission(input: {
 		definition: AnyTaskTypeDefinition;
 		operation: keyof AnyTaskTypeDefinition["permissions"];
-		session: AuthenticatedAdminSession;
+		session: AdminActor;
 		taskId?: string;
 	}) {
 		const requiredPermission = input.definition.permissions[input.operation];
-		if (input.session.permissions.includes(requiredPermission)) {
+		const canOwn =
+			!input.session.automation ||
+			input.session.isAdmin ||
+			(input.definition.scope === "site" &&
+				isSiteTaskAdmin(toVisibilitySession(input.session)));
+		if (canOwn && input.session.permissions.includes(requiredPermission)) {
 			return;
 		}
 		throw new AppError(403, "TASK_PERMISSION_DENIED", "没有任务类型权限。", {
@@ -1041,6 +1064,32 @@ export class AdminTaskService {
 			requiredPermission,
 			taskId: input.taskId,
 		});
+	}
+
+	// 旧任务、重试快照和 WAF 任务可能同时含站点 ID 与站点标识，入队前核对实际执行目标。
+	private assertAgentSiteBinding(
+		session: AdminActor,
+		{
+			type,
+			siteId,
+			payload,
+		}: Pick<ScheduledTaskRecord, "type" | "siteId" | "payload">,
+	) {
+		if (!session.automation || session.isAdmin) return;
+		if (
+			this.requireTaskDefinition(type).scope !== "site" ||
+			!siteId ||
+			session.automation.siteId !== siteId
+		) {
+			throw new AppError(403, "ADMIN_SITE_ACCESS_REQUIRED", "没有该站点权限。");
+		}
+		if (!matchesTaskSite(type, siteId, this.siteKeyForId(siteId), payload)) {
+			throw new AppError(
+				403,
+				"TASK_SITE_BINDING_MISMATCH",
+				"任务执行目标与授权站点不一致。",
+			);
+		}
 	}
 
 	private normalizeSiteScopedPayload(input: {
@@ -1070,14 +1119,26 @@ export class AdminTaskService {
 		return { ...input.payload, siteKey: input.topLevelSiteKey };
 	}
 
-	private async assertCanMutateRun(
-		id: string,
-		session: AuthenticatedAdminSession,
-	) {
+	private async assertCanMutateRun(id: string, session: AdminActor) {
 		const run = await this.assertCanViewRunLogs(id, session);
+		this.assertAgentSiteBinding(session, {
+			type: run.type,
+			siteId: run.siteId,
+			payload: run.input ?? run.payload,
+		});
 		if (run.scheduledTaskId) {
 			const task = await this.scheduledTasks.get(run.scheduledTaskId);
 			if (task) {
+				if (
+					session.automation &&
+					!canRunScheduledTask(task, toVisibilitySession(session))
+				) {
+					throw new AppError(
+						403,
+						"SCHEDULED_TASK_RUN_DENIED",
+						"没有任务执行权限。",
+					);
+				}
 				this.requireTaskPermission({
 					definition: this.requireTaskDefinition(task.type),
 					operation: "run",
@@ -1099,7 +1160,7 @@ export class AdminTaskService {
 
 	private validateWriteInput(
 		input: ScheduledTaskWriteInput,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 	) {
 		const fields = [];
 		if (!input.name || typeof input.name !== "string") {
@@ -1126,6 +1187,13 @@ export class AdminTaskService {
 			input.scopeKind !== "site";
 		if (hasInvalidTaskScope) {
 			fields.push(validationField("scopeKind", "该任务类型只支持站点范围。"));
+		}
+		if (
+			session.automation &&
+			definition?.scope === "global" &&
+			(site || (input.scopeKind !== undefined && input.scopeKind !== "global"))
+		) {
+			fields.push(validationField("scopeKind", "全局任务不能绑定站点。"));
 		}
 		if (
 			site &&
@@ -1155,6 +1223,11 @@ export class AdminTaskService {
 				);
 			} else {
 				parsedPayload = parsed.data;
+				this.assertAgentSiteBinding(session, {
+					type: definition.type,
+					siteId: site?.id ?? null,
+					payload: normalizedPayload,
+				});
 			}
 			if (definition.dangerous && input.enabled) {
 				fields.push(
@@ -1207,7 +1280,10 @@ export class AdminTaskService {
 			type: String(input.type),
 			siteKey: site?.siteKey ?? null,
 			siteId: site?.id ?? null,
-			scopeKind: input.scopeKind ?? "global",
+			scopeKind:
+				input.scopeKind ??
+				(session.automation ? definition?.scope : undefined) ??
+				"global",
 			scope:
 				definition?.scope === "site" && site
 					? { siteKey: site.siteKey }
@@ -1332,7 +1408,7 @@ export class AdminTaskService {
 		}
 	}
 
-	private assertCanViewDeletedSnapshots(session: AuthenticatedAdminSession) {
+	private assertCanViewDeletedSnapshots(session: AdminActor) {
 		if (!session.isInitialAdmin) {
 			throw new AppError(
 				403,
@@ -1358,7 +1434,7 @@ export class AdminTaskService {
 
 	private async getTaskForManage(
 		id: string,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 	): Promise<ScheduledTaskRecord> {
 		const task = await this.scheduledTasks.get(id);
 		if (!task) {
@@ -1374,13 +1450,14 @@ export class AdminTaskService {
 				"没有任务管理权限。",
 			);
 		}
+		this.assertAgentSiteBinding(session, task);
 		return task;
 	}
 
 	private async assertProtectedOperationAllowed(
 		task: ScheduledTaskRecord,
 		operation: ProtectedTaskOperation,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		requestId?: string,
 	) {
 		const policy = task.protection;
@@ -1538,7 +1615,7 @@ export class AdminTaskService {
 
 	private async getTaskForRun(
 		id: string,
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 	): Promise<ScheduledTaskRecord> {
 		const task = await this.scheduledTasks.get(id);
 		if (!task) {
@@ -1554,6 +1631,7 @@ export class AdminTaskService {
 				"没有任务执行权限。",
 			);
 		}
+		this.assertAgentSiteBinding(session, task);
 		return task;
 	}
 
@@ -1572,7 +1650,7 @@ export class AdminTaskService {
 			.select()
 			.from(adminUsers)
 			.where(eq(adminUsers.id, ownerUserId));
-		if (user?.status !== "active" || user.deletedAt) {
+		if (user?.status !== "active" || user.deletedAt || user.isAgent) {
 			throw new AppError(400, "TASK_OWNER_INVALID", "目标 owner 不可用。");
 		}
 		if (user.isInitialAdmin) {
@@ -1620,7 +1698,7 @@ export class AdminTaskService {
 	}
 
 	private async writeAudit(
-		session: AuthenticatedAdminSession | undefined,
+		session: AdminActor | undefined,
 		action: string,
 		task: Pick<
 			ScheduledTaskRecord,
@@ -1658,6 +1736,7 @@ export class AdminTaskService {
 				systemKey: metadata.systemKey ?? task.systemKey,
 				protectionKind: metadata.protectionKind ?? task.protection?.kind,
 				deniedOperation: metadata.deniedOperation,
+				credentialId: session?.automation?.tokenId,
 				requestId: metadata.requestId,
 				runId: metadata.runId,
 				runStatus: metadata.runStatus,
@@ -1666,7 +1745,7 @@ export class AdminTaskService {
 	}
 
 	private async writeRunAudit(
-		session: AuthenticatedAdminSession,
+		session: AdminActor,
 		action: string,
 		run: TaskRunRecord,
 		metadata: { requestId?: string } = {},
@@ -1685,6 +1764,7 @@ export class AdminTaskService {
 				siteKey: run.siteKey,
 				runId: run.id,
 				runStatus: run.status,
+				credentialId: session.automation?.tokenId,
 				requestId: metadata.requestId,
 			}),
 		});
