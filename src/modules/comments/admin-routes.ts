@@ -16,6 +16,7 @@ import {
 	adminCommentParamsSchema,
 	adminCommentPatchBodySchema,
 	adminCommentReplyBodySchema,
+	adminCommentReplyKeySchema,
 	adminCommentsQuerySchema,
 } from "../admin/schemas";
 import { AdminSessionService } from "../admin/session-service";
@@ -221,11 +222,15 @@ export const commentsAdminRoutes: FastifyPluginAsync = async (fastify) => {
 		const session = await sessionService.requireSession(request);
 		const parsedParams = adminCommentParamsSchema.safeParse(request.params);
 		const parsedBody = adminCommentReplyBodySchema.safeParse(request.body);
-		if (!parsedParams.success || !parsedBody.success) {
+		const parsedKey = adminCommentReplyKeySchema.safeParse(
+			request.headers["idempotency-key"],
+		);
+		if (!parsedParams.success || !parsedBody.success || !parsedKey.success) {
 			throw new InvalidRequestError({
 				issues: [
 					...(parsedParams.success ? [] : parsedParams.error.issues),
 					...(parsedBody.success ? [] : parsedBody.error.issues),
+					...(parsedKey.success ? [] : parsedKey.error.issues),
 				],
 			});
 		}
@@ -238,11 +243,13 @@ export const commentsAdminRoutes: FastifyPluginAsync = async (fastify) => {
 			siteId: comment?.siteId,
 			permission: "comments.reply",
 		});
-		return service.replyToComment(parsedParams.data.commentId, {
+		const result = await service.replyToComment(parsedParams.data.commentId, {
 			contentRaw: parsedBody.data.content.raw,
+			idempotencyKey: parsedKey.data,
 			requestId: request.context?.requestId,
 			actorUserId: session.user.id,
 		});
+		return { comment: result.comment };
 	});
 
 	fastify.post("/:commentId/metadata/refresh", async (request) => {

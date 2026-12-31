@@ -49,6 +49,7 @@ export interface CommentsListProps {
 	selectedCommentIds: string[];
 	allVisibleSelected: boolean;
 	activeReplyId: string | null;
+	replyPending?: boolean;
 	replyDrafts: Record<string, string>;
 	mutationPending: boolean;
 	onToggleAll: (checked: boolean) => void;
@@ -178,7 +179,7 @@ export function CommentsList(props: CommentsListProps) {
 											{action.label}
 										</CommentActionButton>
 									))}
-									{comment.status !== "trash" ? (
+									{comment.status === "approved" ? (
 										<CommentActionButton
 											onClick={() => props.onReplyOpen(comment.id)}
 										>
@@ -219,7 +220,8 @@ export function CommentsList(props: CommentsListProps) {
 										</CommentActionButton>
 									) : null}
 								</div>
-								{props.activeReplyId === comment.id ? (
+								{comment.status === "approved" &&
+								props.activeReplyId === comment.id ? (
 									<form
 										className="mt-3 grid gap-2"
 										onSubmit={(event) => {
@@ -231,13 +233,18 @@ export function CommentsList(props: CommentsListProps) {
 											className={textareaClass}
 											rows={3}
 											placeholder="快速回复"
+											disabled={props.replyPending}
 											value={props.replyDrafts[comment.id] ?? ""}
 											onChange={(event) =>
 												props.onReplyDraftChange(comment.id, event.target.value)
 											}
 										/>
 										<div className="flex gap-2">
-											<Button type="submit" size="sm">
+											<Button
+												type="submit"
+												size="sm"
+												disabled={props.replyPending}
+											>
 												回复
 											</Button>
 											<Button

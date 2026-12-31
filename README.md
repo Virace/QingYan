@@ -262,7 +262,7 @@ qyctl upgrade --yes --service-stopped --config config/qingyan.yml --backup-dir .
 - 运行时 JSON：`GET /qingyan/openapi.json`
 - 文档页：`GET /qingyan/docs`
 
-公开 OpenAPI 只覆盖内容站点前端会直接调用的评论、验证码、页面反馈接口，以及 Web Upgrade Mode 最小接口。Admin Console Web 使用的 `/api/admin/*` 管理接口不进入公开 OpenAPI；开发者调试或扩展内置后台时可参考 [`docs/admin-console-api.md`](docs/admin-console-api.md)。
+OpenAPI 收录访客评论、验证码、页面反馈、Web Upgrade Mode 最小接口，以及独立授权的 `/api/automation/*`。远端助手可按站点读取未处理留言，经站长确认后发布回复。令牌签发、撤销和重试示例见[远端读评与回复](docs/automation.md)。Admin Console Web 使用的 `/api/admin/*` 管理接口不进入公开 OpenAPI；开发者调试或扩展内置后台时可参考 [`docs/admin-console-api.md`](docs/admin-console-api.md)。
 
 ## 评论邮件排障
 

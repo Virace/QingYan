@@ -318,6 +318,8 @@ Admin Console 仅在详情打开、页面可见且摘要仍为 `processing` 时�
 
 ### `POST /api/admin/comments/{commentId}/reply`
 
+可选请求头 `Idempotency-Key` 接受 1 到 128 个可见 ASCII 字符（不含空格）。同一账号重试同一次回复使用原键，改目标或正文需用新键。父链不可见或达到深度限制时拒绝回复。
+
 使用当前有效账号资料回复评论，需要目标站点的 `comments.reply` 权限。回复绑定操作者账号并直接标记为 `approved`；可信作者展示开启时使用站点徽标，关闭时仍可回复且不展示徽标。
 
 请求：

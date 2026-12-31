@@ -5,7 +5,7 @@ info:
   description: |
     QingYan 是一个面向内容站点的第一方评论后端。
 
-    当前规格以仓库内已经实现并通过自动化验证的接口为准，覆盖公开评论接口、页面点赞接口、验证码接口和 Web Upgrade Mode 最小接口。
+    当前规格覆盖公开评论、页面点赞、验证码、需要独立授权的自动化读评与回复，以及 Web Upgrade Mode 最小接口。
 
     普通公开请求的页面身份由已允许 `Referer` 的 URL pathname 派生：保留前导 `/`、尾 `/`、大小写和重复斜杠，丢弃 query/hash。请求体或 query 中的 `pageKey` / `pageUrl` 只作为 dev/mock 兼容字段，不作为生产公开运行时身份来源。启用页面来源权威模式后，未登记页面默认返回 inactive payload；配置为 forbidden 或开启 emergency lockdown 时返回 `PAGE_NOT_REGISTERED`，且不会创建 visitor、pending page candidate、PV、captcha 或页面反馈写入。
 
@@ -20,6 +20,8 @@ servers:
 tags:
   - name: System
   - name: Comments
+  - name: Automation
+    description: 仅供站长的服务端程序通过 HTTPS 调用。令牌由 qyctl 签发，绑定单个站点和后台账号。
   - name: Notifications
   - name: Captcha
   - name: Page Feedback
@@ -37,6 +39,136 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthzResponse'
+  /api/automation/comments:
+    get:
+      tags: [Automation]
+      operationId: listAutomationComments
+      summary: 按创建时间和 ID 倒序查找已授权站点的访客留言
+      security:
+        - AutomationBearer: []
+      parameters:
+        - name: status
+          in: query
+          schema: { type: string, enum: [approved, pending], default: approved }
+        - name: unhandled
+          in: query
+          description: 只返回还没有站点人员公开直接回复的留言。访客互相回复不算处理。
+          schema: { type: boolean, default: false }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+        - name: cursor
+          in: query
+          description: 上一页给出的 nextCursor。每轮补查从第一页开始，避免漏掉刚通过审核的旧留言。
+          schema: { type: string, minLength: 1, maxLength: 1024 }
+      responses:
+        '200':
+          description: 访客留言和下一页游标
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/AutomationComment' }
+                  nextCursor: { type: [string, 'null'] }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '429': { $ref: '#/components/responses/Error429' }
+  /api/automation/comments/{id}:
+    get:
+      tags: [Automation]
+      operationId: getAutomationComment
+      summary: 读取留言、可回复状态和最近五级父评论
+      security:
+        - AutomationBearer: []
+      parameters:
+        - $ref: '#/components/parameters/AutomationCommentId'
+      responses:
+        '200':
+          description: 当前留言及由远到近排列的父评论
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comment, parents]
+                properties:
+                  comment:
+                    allOf:
+                      - $ref: '#/components/schemas/AutomationComment'
+                      - type: object
+                        required: [canReply]
+                        properties:
+                          canReply:
+                            type: boolean
+                            description: 当前留言是否允许自动化回复。调用写接口还需令牌及账号具备回复权限。
+                  parents:
+                    type: array
+                    maxItems: 5
+                    items: { $ref: '#/components/schemas/AutomationDialogue' }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '429': { $ref: '#/components/responses/Error429' }
+  /api/automation/comments/{id}/reply:
+    post:
+      tags: [Automation]
+      operationId: replyToAutomationComment
+      summary: 以令牌绑定的后台账号公开回复一条仍可回复的访客留言
+      security:
+        - AutomationBearer: []
+      parameters:
+        - $ref: '#/components/parameters/AutomationCommentId'
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: 每次确认的操作使用一个新键。同一令牌重试时须原样保留键、目标、版本及正文。
+          schema: { type: string, pattern: '^[!-~]{1,128}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedUpdatedAt, content]
+              additionalProperties: false
+              properties:
+                expectedUpdatedAt:
+                  type: string
+                  format: date-time
+                  description: 原样传入读取留言时的 updatedAt，保留小数精度。
+                content:
+                  type: object
+                  required: [raw]
+                  additionalProperties: false
+                  properties:
+                    raw: { type: string, minLength: 1, maxLength: 10000, description: 正文须含非空白字符并满足站点长度限制。 }
+      responses:
+        '200':
+          description: 已创建回复或返回相同操作的既有回复
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [comment, replayed]
+                properties:
+                  comment:
+                    type: object
+                    required: [id, status]
+                    properties:
+                      id: { type: string }
+                      status: { type: string }
+                  replayed: { type: boolean }
+        '400': { $ref: '#/components/responses/Error400' }
+        '401': { $ref: '#/components/responses/Error401' }
+        '403': { $ref: '#/components/responses/Error403' }
+        '404': { $ref: '#/components/responses/Error404' }
+        '409': { $ref: '#/components/responses/Error409' }
+        '429': { $ref: '#/components/responses/Error429' }
   /api/comments/bootstrap:
     get:
       tags: [Comments]
@@ -355,7 +487,17 @@ paths:
         '409':
           $ref: '#/components/responses/Error409'
 components:
+  securitySchemes:
+    AutomationBearer:
+      type: http
+      scheme: bearer
+      description: 只用于 /api/automation/*。默认可读留言，发布回复还需签发时明确授予 comments.reply。
   parameters:
+    AutomationCommentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, minLength: 1, maxLength: 256 }
     SecurityTokenHeader:
       name: X-QingYan-Security
       in: header
@@ -488,6 +630,32 @@ components:
           schema:
             $ref: '#/components/schemas/ErrorResponse'
   schemas:
+    AutomationDialogue:
+      type: object
+      required: [id, parentId, authorIdentity, authorName, content]
+      properties:
+        id: { type: string }
+        parentId: { type: [string, 'null'] }
+        authorIdentity: { type: string }
+        authorName: { type: string }
+        content:
+          type: object
+          required: [raw]
+          properties:
+            raw: { type: string }
+    AutomationComment:
+      allOf:
+        - $ref: '#/components/schemas/AutomationDialogue'
+        - type: object
+          required: [createdAt, updatedAt, status, hasStaffReply, pageKey, pageTitle, pageUrl]
+          properties:
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            status: { type: string, enum: [approved, pending] }
+            hasStaffReply: { type: boolean }
+            pageKey: { type: string }
+            pageTitle: { type: [string, 'null'] }
+            pageUrl: { type: [string, 'null'], format: uri }
     SecurityToken:
       type: string
       maxLength: 128

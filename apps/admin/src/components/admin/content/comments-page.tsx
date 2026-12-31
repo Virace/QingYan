@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-
+import { useRef, useState } from "react";
 import {
 	type AdminComment,
 	bulkTrashComments,
@@ -82,6 +81,7 @@ export function CommentsPage({
 	const [view, setView] = useState<CommentView>("all");
 	const pagination = usePaginationState(20);
 	const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+	const replyAttempts = useRef(new Map<string, { raw: string; key: string }>());
 	const [selectedCommentIds, setSelectedCommentIds] = useState<string[]>([]);
 	const [activeReplyId, setActiveReplyId] = useState<string | null>(null);
 	const [bulkAction, setBulkAction] = useState<BulkCommentAction>("approve");
@@ -159,9 +159,15 @@ export function CommentsPage({
 		},
 	});
 	const replyMutation = useMutation({
-		mutationFn: (input: { commentId: string; raw: string }) =>
-			replyToComment(input.commentId, { content: { raw: input.raw } }),
+		mutationFn: (input: { commentId: string; raw: string; key: string }) =>
+			replyToComment(
+				input.commentId,
+				{ content: { raw: input.raw } },
+				input.key,
+			),
 		onSuccess: (_data, variables) => {
+			replyAttempts.current.delete(variables.commentId);
+			setActiveReplyId((id) => (id === variables.commentId ? null : id));
 			setReplyDrafts((current) => ({
 				...current,
 				[variables.commentId]: "",
@@ -485,6 +491,7 @@ export function CommentsPage({
 						selectedCommentIds={selectedCommentIds}
 						allVisibleSelected={allVisibleSelected}
 						activeReplyId={activeReplyId}
+						replyPending={replyMutation.isPending}
 						replyDrafts={replyDrafts}
 						mutationPending={
 							updateMutation.isPending ||
@@ -520,11 +527,16 @@ export function CommentsPage({
 						}
 						onReplySubmit={(commentId) => {
 							const raw = (replyDrafts[commentId] ?? "").trim();
-							if (!raw) {
+							if (!raw || replyMutation.isPending) {
 								return;
 							}
-							replyMutation.mutate({ commentId, raw });
-							setActiveReplyId(null);
+							const previous = replyAttempts.current.get(commentId);
+							const key =
+								previous?.raw === raw
+									? previous.key
+									: crypto.getRandomValues(new Uint32Array(4)).join("-");
+							replyAttempts.current.set(commentId, { raw, key });
+							replyMutation.mutate({ commentId, raw, key });
 						}}
 						onFilterPage={(nextPageKey) => {
 							onClearCommentFilter?.();

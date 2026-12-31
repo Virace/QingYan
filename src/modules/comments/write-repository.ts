@@ -5,24 +5,43 @@ import type { DatabaseExecutor } from "../../db/client";
 import {
 	captchaSessions,
 	commentModeration,
+	commentReplyOperations,
 	commentRequestMetadata,
 	comments,
 	pageThreads,
 	voteRecords,
 } from "../../db/schema";
+import { advisoryLockKey, hashJson } from "../../db/values";
 import {
 	type CommentNotificationIntent,
 	enqueueCommentNotificationIntent,
 } from "../notifications/comment-notification-intent";
 import { hashCommentEmail, renderCommentHtml } from "../shared/comment-content";
+import { assertCommentInputLimits } from "../shared/comment-input-limits";
 import { AppError } from "../shared/errors";
+import { requireCommentAccount } from "./account-identity";
 import type { CommentMetadataSnapshot } from "./metadata/resolver";
 import type { ModerationReviewResult } from "./moderation-service";
 import type { CommentStatus } from "./moderation-types";
+import { assertReplyAllowed, getReplyTarget } from "./reply-policy";
 import type { CommentAuthorIdentity } from "./verified-author";
 
 export type CaptchaAction = "comment_create" | "comment_vote" | "page_like";
 export type CaptchaAuthorization = { sessionId: string; reservationId: string };
+export type StaffReplyInput = {
+	actorUserId: number;
+	contentRaw: string;
+} & (
+	| { idempotencyKey?: string; automation?: never }
+	| {
+			idempotencyKey: string;
+			automation: {
+				tokenId: string;
+				siteId: number;
+				expectedUpdatedAt: string;
+			};
+	  }
+);
 
 function createEntityId(prefix: "c" | "cap"): string {
 	return `${prefix}_${randomUUID().replaceAll("-", "")}`;
@@ -324,6 +343,98 @@ export class CommentsWriteRepository {
 				expiresAt: nowIso,
 			})
 			.where(eq(captchaSessions.id, sessionId));
+	}
+
+	public async createStaffReply(
+		parentCommentId: string,
+		input: StaffReplyInput,
+	) {
+		return this.db.transaction(async (tx) => {
+			const keyHash = input.idempotencyKey
+				? hashJson([
+						input.actorUserId,
+						input.automation?.tokenId,
+						input.idempotencyKey,
+					]).toString("hex")
+				: undefined;
+			// 跨目标复用同一键也需串行处理，先锁操作再锁目标，避免与父链检查互相等待。
+			if (keyHash)
+				await tx.execute(
+					sql`SELECT pg_advisory_xact_lock(${advisoryLockKey("comment-reply", keyHash)}::bigint)`,
+				);
+			const target = await getReplyTarget(tx, parentCommentId, {
+				siteId: input.automation?.siteId,
+				lock: true,
+			});
+			const account = await requireCommentAccount(
+				tx,
+				input.actorUserId,
+				target.siteId,
+			);
+			const requestHash = hashJson([
+				parentCommentId,
+				input.contentRaw,
+				input.automation?.expectedUpdatedAt,
+			]).toString("hex");
+			// 先处理已提交的重试，再判断是否有人回复。
+			if (keyHash) {
+				const [existing] = await tx
+					.select()
+					.from(commentReplyOperations)
+					.where(eq(commentReplyOperations.keyHash, keyHash));
+				if (existing) {
+					if (existing.requestHash !== requestHash)
+						throw new AppError(
+							409,
+							"IDEMPOTENCY_KEY_CONFLICT",
+							"此操作已用于其他回复，请重新提交。",
+						);
+					return { target, commentId: existing.replyId, replayed: true };
+				}
+			}
+			await assertReplyAllowed(
+				tx,
+				target,
+				input.automation ? "automation" : "admin",
+				{
+					lock: true,
+					expectedUpdatedAt: input.automation?.expectedUpdatedAt,
+				},
+			);
+			assertCommentInputLimits(
+				{ contentRaw: input.contentRaw },
+				target.commentInputLimitsJson,
+			);
+			const { commentId } = await new CommentsWriteRepository(tx).createComment(
+				{
+					siteId: target.siteId,
+					pageThreadId: target.pageThreadId,
+					parentCommentId,
+					visitorId: null,
+					authorIdentity: "staff",
+					authorUserId: account.id,
+					authorName: account.displayName,
+					authorEmail: account.email || undefined,
+					authorWebsite: account.website || undefined,
+					contentRaw: input.contentRaw,
+					status: "approved",
+					notification: {
+						siteKey: target.siteKey,
+						pageKey: target.pageKey,
+						source: "admin_reply",
+						notifyBackend: false,
+						notifyReply: true,
+						actorType: "admin_user",
+						actorId: String(account.id),
+					},
+				},
+			);
+			if (keyHash)
+				await tx
+					.insert(commentReplyOperations)
+					.values({ keyHash, requestHash, replyId: commentId });
+			return { target, commentId, replayed: false };
+		});
 	}
 
 	public async createComment(input: {

@@ -416,6 +416,8 @@ docker compose run --rm --no-deps qingyan qyctl restore /app/data/backups/full-b
 
 运行目录中的 `update.sh` 按稳定版本标签获取源码。第一次确认后，脚本停止应用写入、执行整站备份，再构建并启动目标镜像。停机窗口要覆盖镜像构建时间。新容器展示脱敏的 UpgradePlan，第二次确认后停写执行升级，重启并核对版本及服务就绪状态。数据库写入阶段失败时保持停写，保留备份与 partial marker。
 
+从 v0.3.0 的 PostgreSQL 实例升级到包含远端回复功能的版本时，计划中应包含 `0002_automation.sql`。它创建空的 `automation_tokens` 和 `comment_reply_operations` 表。升级程序同时记录结构迁移和应用版本，不需要搬迁已有评论或手工建表。v0.3.0 的独立更新器会检查默认路径 `/qingyan/healthz`。若自定义过监听端口或挂载路径，升级前先核对更新器的探测地址。验收时按实际路径确认 `mode: normal` 和 `status: ok`，并抽查已有评论。
+
 - 首次从 SQLite 到 PostgreSQL：普通 `qyctl upgrade --yes` 明确交接给独立离线转换，不会执行旧 SQLite SQL，也不会自动搬数据，使用 [离线转换方案](postgresql-conversion.md)。
 - 后续 PostgreSQL 升级：先 `qyctl upgrade --dry-run` 审查计划，再按停写入口执行 `qyctl upgrade --yes --service-stopped --backup-dir <目录>`；CLI/Web 共用执行服务与备份约定。
 - 需要恢复已完成数据库的剩余文件步骤：`qyctl upgrade --recover --yes --service-stopped`。该命令会核对 marker 目标身份、程序版本和 PG 完成事实；无法确认的状态要求备份恢复，不可直接移除 marker。

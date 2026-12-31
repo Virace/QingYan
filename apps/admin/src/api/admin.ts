@@ -933,11 +933,13 @@ export function clearTrash(input: { siteKey?: string }) {
 export function replyToComment(
 	commentId: string,
 	input: { content: { raw: string } },
+	idempotencyKey: string,
 ) {
 	return requestJson<{ comment: unknown }>(
 		`/api/admin/comments/${encodeURIComponent(commentId)}/reply`,
 		{
 			method: "POST",
+			headers: { "Idempotency-Key": idempotencyKey },
 			body: JSON.stringify(input),
 		},
 	);

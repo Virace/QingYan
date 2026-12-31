@@ -530,9 +530,17 @@ export const adminCommentPatchBodySchema = z
 
 export const adminCommentReplyBodySchema = z.object({
 	content: z.object({
-		raw: z.string().min(1),
+		raw: z
+			.string()
+			.max(commentInputLimitHardCaps.contentMaxLength)
+			.refine((raw) => raw.trim().length > 0 && !raw.includes("\0")),
 	}),
 });
+
+export const adminCommentReplyKeySchema = z
+	.string()
+	.regex(/^[!-~]{1,128}$/)
+	.optional();
 
 export const adminCommentBulkTrashBodySchema = z.object({
 	commentIds: z.array(z.string().min(1)).min(1).max(100),

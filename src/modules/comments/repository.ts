@@ -1,7 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 
 import type { DatabaseExecutor } from "../../db/client";
 import {
@@ -33,6 +32,7 @@ import {
 	defaultCommentMetadata,
 } from "../shared/site-settings-defaults";
 import type { CommentMetadataSnapshot } from "./metadata/resolver";
+import { publicCommentTree } from "./reply-policy";
 
 export interface VisitorRecord {
 	id: number;
@@ -709,43 +709,21 @@ export class CommentsRepository {
 			input.sortBy === "oldest"
 				? asc(comments.createdAt)
 				: desc(comments.createdAt);
-		const replies = alias(comments, "public_comment_replies");
-		const visibleComments = and(
-			eq(comments.pageThreadId, input.pageThreadId),
-			eq(pageThreads.kind, "public"),
-			eq(comments.status, "approved"),
-			isNull(comments.deletedAt),
-		);
-		// 总数包含全部已公开评论，返回树仅沿当前页可见的父节点展开。
 		const commentPage = sql`(
-			WITH RECURSIVE public_comment_counts AS (
+			WITH RECURSIVE ${publicCommentTree({ pageThreadId: input.pageThreadId })}, public_comment_counts AS (
 				SELECT COUNT(*) AS total_count,
-					COUNT(*) FILTER (WHERE ${comments.parentId} IS NULL) AS root_count
-				FROM ${comments}
-				INNER JOIN ${pageThreads} ON ${pageThreads.id} = ${comments.pageThreadId}
-				WHERE ${visibleComments}
+					COUNT(*) FILTER (WHERE id = root_id) AS root_count
+				FROM public_comment_tree
 			), public_comment_roots AS (
-				SELECT ${comments.id}
-				FROM ${comments}
-				INNER JOIN ${pageThreads} ON ${pageThreads.id} = ${comments.pageThreadId}
-				WHERE ${and(visibleComments, isNull(comments.parentId))}
+				SELECT root_id FROM public_comment_tree
+				INNER JOIN ${comments} ON ${comments.id} = public_comment_tree.id
+				WHERE public_comment_tree.id = root_id
 				ORDER BY ${orderBy}, ${asc(comments.id)}
 				LIMIT ${input.limit} OFFSET ${input.offset}
-			), public_comment_tree(id) AS (
-				SELECT id FROM public_comment_roots
-				UNION ALL
-				SELECT ${replies.id}
-				FROM ${comments} AS ${replies}
-				INNER JOIN public_comment_tree ON ${replies.parentId} = public_comment_tree.id
-				WHERE ${and(
-					eq(replies.pageThreadId, input.pageThreadId),
-					eq(replies.status, "approved"),
-					isNull(replies.deletedAt),
-				)}
 			)
 			SELECT public_comment_counts.*, public_comment_tree.id AS comment_id
 			FROM public_comment_counts
-			LEFT JOIN public_comment_tree ON true
+			LEFT JOIN public_comment_tree ON root_id IN (SELECT root_id FROM public_comment_roots)
 		) AS public_comment_page`;
 		const rows = await this.db
 			.select({
@@ -784,10 +762,17 @@ export class CommentsRepository {
 				: [],
 		);
 		const viewerVoteMap = new Map<string, "up" | "down">();
+		const visibleReplies = new Map<string, number>();
 		for (const row of rows) {
+			const parentId = row.comment?.parentId;
+			if (parentId)
+				visibleReplies.set(parentId, (visibleReplies.get(parentId) ?? 0) + 1);
 			if (row.comment && row.viewerVote) {
 				viewerVoteMap.set(row.comment.id, row.viewerVote as "up" | "down");
 			}
+		}
+		for (const comment of selectedComments) {
+			comment.replyCount = visibleReplies.get(comment.id) ?? 0;
 		}
 
 		return {

@@ -1,7 +1,6 @@
 import type { SecurityToolkit } from "../../plugins/security";
 import { type AbusePolicy, readAbusePolicy } from "../comments/abuse-policy";
 import { AbuseRepository } from "../comments/abuse-repository";
-import { requireCommentAccount } from "../comments/account-identity";
 import { buildCommentForm } from "../comments/comment-form";
 import { type EmailPolicy, readEmailPolicy } from "../comments/email-policy";
 import { DefaultCommentMetadataResolver } from "../comments/metadata/resolver";
@@ -20,7 +19,10 @@ import {
 	serializeVerifiedAuthorSettings,
 	type VerifiedAuthorSettings,
 } from "../comments/verified-author";
-import { CommentsWriteRepository } from "../comments/write-repository";
+import {
+	CommentsWriteRepository,
+	type StaffReplyInput,
+} from "../comments/write-repository";
 import { CommentEmailDeliveryRepository } from "../notifications/comment-email-delivery-repository";
 import { projectCommentEmailDelivery } from "../notifications/comment-email-delivery-status";
 import type { SiteNotificationEventInput } from "../notifications/site-notification-events-repository";
@@ -736,74 +738,41 @@ export class AdminManagementService {
 
 	public async replyToComment(
 		parentCommentId: string,
-		input: {
-			contentRaw: string;
-			requestId?: string;
-			actorUserId?: number;
-		},
+		input: StaffReplyInput & { requestId?: string },
 	) {
-		const context =
-			await this.repository.getCommentReplyContext(parentCommentId);
-		if (!context) {
-			throw new ResourceNotFoundError("COMMENT_NOT_FOUND", "评论不存在。");
-		}
-
+		if (!input.actorUserId)
+			throw new AppError(401, "ADMIN_AUTH_REQUIRED", "请先登录后回复。");
+		const {
+			target: context,
+			commentId,
+			replayed,
+		} = await new CommentsWriteRepository(
+			this.repository.database,
+		).createStaffReply(parentCommentId, input);
 		const verifiedAuthor = mergeVerifiedAuthorSettings(
 			context.verifiedAuthorJson,
 		);
-		if (!input.actorUserId)
-			throw new AppError(401, "ADMIN_AUTH_REQUIRED", "请先登录后回复。 ");
-		const account = await requireCommentAccount(
-			this.repository.database,
-			input.actorUserId,
-			context.siteId,
-		);
-
-		const writeRepository = new CommentsWriteRepository(
-			this.repository.database,
-		);
-		const created = await writeRepository.createComment({
-			siteId: context.siteId,
-			pageThreadId: context.pageThreadId,
-			parentCommentId,
-			visitorId: null,
-			authorIdentity: "staff",
-			authorUserId: account.id,
-			authorName: account.displayName,
-			authorEmail: account.email || undefined,
-			authorWebsite: account.website || undefined,
-			contentRaw: input.contentRaw,
-			status: "approved",
-			notification: {
-				siteKey: context.siteKey,
-				pageKey: context.pageKey,
-				source: "admin_reply",
-				notifyBackend: false,
-				notifyReply: true,
-				actorType: "admin_user",
-				actorId: String(account.id),
-			},
-		});
-		const comment = await this.repository.getCommentById(created.commentId);
+		const comment = await this.repository.getCommentById(commentId);
 		if (!comment) {
 			throw new ResourceNotFoundError("COMMENT_NOT_FOUND", "评论不存在。");
 		}
 
-		await this.security.writeAudit({
-			requestId: input.requestId,
-			siteKey: context.siteKey,
-			pageKey: context.pageKey,
-			actorType: input.actorUserId ? "admin_user" : "system",
-			actorId: input.actorUserId ? String(input.actorUserId) : undefined,
-			event: "comments.created",
-			message: "管理员已回复评论",
-			targetType: "comment",
-			targetId: created.commentId,
-			payload: {
-				parentCommentId,
-				status: "approved",
-			},
-		});
+		if (!input.automation && !replayed)
+			await this.security.writeAudit({
+				requestId: input.requestId,
+				siteKey: context.siteKey,
+				pageKey: context.pageKey,
+				actorType: "admin_user",
+				actorId: String(input.actorUserId),
+				event: "comments.created",
+				message: "管理员已回复评论",
+				targetType: "comment",
+				targetId: commentId,
+				payload: {
+					parentCommentId,
+					status: "approved",
+				},
+			});
 		const [presentedComment] = presentComments(
 			[
 				{
@@ -827,6 +796,7 @@ export class AdminManagementService {
 
 		return {
 			comment: presentedComment,
+			replayed,
 		};
 	}
 

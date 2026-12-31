@@ -24,6 +24,7 @@ export async function requireCommentAccount(
 				isNull(adminUsers.deletedAt),
 			),
 		)
+		.for("share")
 		.limit(1);
 	if (!user)
 		throw new AppError(401, "ADMIN_AUTH_REQUIRED", "请重新登录后使用该邮箱。");
@@ -31,7 +32,8 @@ export async function requireCommentAccount(
 		.select({ key: adminGroups.key })
 		.from(adminUserGroups)
 		.innerJoin(adminGroups, eq(adminGroups.id, adminUserGroups.groupId))
-		.where(eq(adminUserGroups.userId, userId));
+		.where(eq(adminUserGroups.userId, userId))
+		.for("share");
 	const isAdmin = memberships.some(({ key }) => key === "admin");
 	const canReply = memberships.some(
 		({ key }) =>
@@ -50,6 +52,7 @@ export async function requireCommentAccount(
 							eq(adminUserSiteAccess.siteId, siteId),
 						),
 					)
+					.for("share")
 					.limit(1)
 			).length > 0;
 	if (!canReply || !access)
